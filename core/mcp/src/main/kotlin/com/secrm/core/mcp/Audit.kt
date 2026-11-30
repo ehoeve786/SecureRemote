@@ -14,7 +14,7 @@ import java.io.File
 data class AuditEntry(
     val ts: String, val tool: String, val argsRedacted: String,
     val outcome: String, val durationMs: Long,
-    /** Which client made the call: a named agent token, "claude.ai" or "mcp". Empty in entries from before this field. */
+    /** Which client made the call: a named agent token, the OAuth client ("Claude", "Grok"; "claude.ai" in older entries) or "mcp". Empty in entries from before this field. */
     val client: String = "",
 )
 

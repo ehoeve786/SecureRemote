@@ -480,19 +480,19 @@ private fun ConnectionFormSheet(
             Text("MCP exposure", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             ListItem(
                 headlineContent = { Text("Allow ssh.exec") },
-                supportingContent = { Text("Claude can run commands on this host") },
+                supportingContent = { Text("Connected AI clients can run commands on this host") },
                 trailingContent = { Switch(canExec, { canExec = it }) },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             )
             ListItem(
                 headlineContent = { Text("Allow ssh.read_file") },
-                supportingContent = { Text("Claude can read files on this host") },
+                supportingContent = { Text("Connected AI clients can read files on this host") },
                 trailingContent = { Switch(canRead, { canRead = it }) },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             )
             ListItem(
                 headlineContent = { Text("Find host if its IP changed") },
-                supportingContent = { Text("When Claude connects, search this phone's networks for the same host key") },
+                supportingContent = { Text("When an AI client connects, search this phone's networks for the same host key") },
                 trailingContent = { Switch(canRediscover, { canRediscover = it }, enabled = canExec || canRead) },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             )

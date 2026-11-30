@@ -6,11 +6,12 @@ import java.security.SecureRandom
 import java.util.Base64
 
 /**
- * Minimal OAuth 2.1 server so claude.ai can add the MCP endpoint as a custom connector (it cannot
- * send a static bearer token). Dynamic client registration, authorization code with PKCE (S256
+ * Minimal OAuth 2.1 server so claude.ai and Grok can add the MCP endpoint as a custom connector (they
+ * cannot send a static bearer token). Dynamic client registration, authorization code with PKCE (S256
  * only) and rotating refresh tokens, after PocketPilot's AuthorizationServer. Approval is the
- * pairing code the app shows: only someone holding the phone can connect. Only Claude's redirect
- * URIs are accepted. Tokens are kept as SHA-256 hashes through [load]/[save].
+ * pairing code the app shows: only someone holding the phone can connect. Only Claude's and Grok's
+ * redirect URIs are accepted, and every token remembers which of them it was issued to (see
+ * [clientName]). Tokens are kept as SHA-256 hashes through [load]/[save].
  *
  * Every token belongs to a family. Replaying a rotated refresh token revokes its whole family,
  * so a stolen refresh token ends the session instead of quietly coexisting with the live one.
@@ -22,18 +23,25 @@ class McpOAuth(
 ) {
     private val random = SecureRandom()
 
-    /** kind: 'a' access, 'r' live refresh, 'c' consumed refresh (kept to detect reuse). */
-    private data class Entry(val kind: Char, val expires: Long, val family: String)
+    /**
+     * kind: 'a' access, 'r' live refresh, 'c' consumed refresh (kept to detect reuse). [client] is the
+     * display name of the app the token was issued to, from its redirect URI (see [clientName]).
+     */
+    private data class Entry(val kind: Char, val expires: Long, val family: String, val client: String = CLAUDE)
 
-    /** Token hash → entry. Persisted as "hash kind expires family" lines. */
+    /**
+     * Token hash → entry. Persisted as "hash kind expires family client" lines; the client name is the rest
+     * of the line. Lines from before the client field were all issued to Claude, the only client allowed then.
+     */
     private val tokens = HashMap<String, Entry>().apply {
         // A malformed line is skipped rather than failing construction, which runs at app start.
         load().orEmpty().lines().forEach { l ->
             runCatching {
                 val f = l.split(' ')
-                when (f.size) {
-                    4 -> put(f[0], Entry(f[1].single(), f[2].toLong(), f[3]))
-                    3 -> put(f[0], Entry(f[1].single(), f[2].toLong(), f[0])) // older format: no family
+                when {
+                    f.size >= 5 -> put(f[0], Entry(f[1].single(), f[2].toLong(), f[3], f.drop(4).joinToString(" ")))
+                    f.size == 4 -> put(f[0], Entry(f[1].single(), f[2].toLong(), f[3]))
+                    f.size == 3 -> put(f[0], Entry(f[1].single(), f[2].toLong(), f[0])) // older format: no family
                 }
             }
         }
@@ -56,7 +64,16 @@ class McpOAuth(
             .also { pairing = it; pairingExpires = now() + 10 * MINUTE }
 
     @Synchronized
-    fun isValid(token: String) = tokens[sha(token)]?.let { it.kind == 'a' && it.expires > now() } == true
+    fun isValid(token: String) = clientOf(token) != null
+
+    /** The display name of the client a live access token was issued to ("Claude", "Grok"), or null if it is not valid. */
+    @Synchronized
+    fun clientOf(token: String): String? = tokens[sha(token)]?.takeIf { it.kind == 'a' && it.expires > now() }?.client
+
+    /** Display names of the clients that are connected now (hold a live access or refresh token), sorted. */
+    @Synchronized
+    fun connectedClients(): List<String> =
+        tokens.values.filter { (it.kind == 'a' || it.kind == 'r') && it.expires > now() }.map { it.client }.distinct().sorted()
 
     /** Disconnects every client. */
     @Synchronized
@@ -76,6 +93,7 @@ class McpOAuth(
     @Synchronized
     fun token(params: Map<String, String?>): Pair<String, String>? {
         var family = token()
+        var client: String
         var refreshedFrom: String? = null
         when (params["grant_type"]) {
             "authorization_code" -> {
@@ -86,6 +104,7 @@ class McpOAuth(
                 // RFC 6749 4.1.3: redirect_uri is required here when the authorize request sent one.
                 if (c.expires < now() || params["redirect_uri"] != c.redirect) return null
                 if (!MessageDigest.isEqual(b64(sha256(verifier.toByteArray())).toByteArray(), c.challenge.toByteArray())) return null
+                client = clientName(c.redirect)
             }
             "refresh_token" -> {
                 // Rotating: each refresh token works once. A consumed one coming back means it leaked,
@@ -113,6 +132,7 @@ class McpOAuth(
                     consumedAt[key] = now()
                 }
                 family = r.family
+                client = r.client
                 refreshedFrom = key
             }
             else -> return null
@@ -122,8 +142,8 @@ class McpOAuth(
         tokens.values.removeAll { it.expires < now() }
         consumedAt.values.removeAll { now() - it > REUSE_GRACE_MS }
         reissued.keys.retainAll(consumedAt.keys)
-        tokens[sha(access)] = Entry('a', now() + HOUR, family)
-        tokens[sha(refresh)] = Entry('r', now() + 30 * DAY, family)
+        tokens[sha(access)] = Entry('a', now() + HOUR, family, client)
+        tokens[sha(refresh)] = Entry('r', now() + 30 * DAY, family, client)
         refreshedFrom?.let { reissued[it] = sha(access) to sha(refresh) }
         persist()
         return access to refresh
@@ -135,7 +155,7 @@ class McpOAuth(
     /** Consumed refresh token hash to the (access, refresh) hashes its use issued, while a retry is still allowed. */
     private val reissued = HashMap<String, Pair<String, String>>()
 
-    private fun persist() = save(tokens.entries.joinToString("\n") { "${it.key} ${it.value.kind} ${it.value.expires} ${it.value.family}" })
+    private fun persist() = save(tokens.entries.joinToString("\n") { "${it.key} ${it.value.kind} ${it.value.expires} ${it.value.family} ${it.value.client}" })
     private fun token() = b64(ByteArray(32).also(random::nextBytes))
     private fun sha(s: String) = sha256(s.toByteArray()).joinToString("") { "%02x".format(it) }
 
@@ -150,8 +170,33 @@ class McpOAuth(
         private fun sha256(b: ByteArray) = MessageDigest.getInstance("SHA-256").digest(b)
         private fun b64(b: ByteArray) = Base64.getUrlEncoder().withoutPadding().encodeToString(b)
 
-        /** Claude's OAuth callbacks only. */
-        fun allowedRedirect(uri: String?) = runCatching { URI(uri) }.getOrNull()
-            ?.let { it.scheme == "https" && it.host?.lowercase() in setOf("claude.ai", "claude.com") && it.path == "/api/mcp/auth_callback" } == true
+        const val CLAUDE = "Claude"
+        const val GROK = "Grok"
+        /** Shown for a client whose redirect host is not one of [CALLBACKS]' known apps. */
+        const val OTHER_CLIENT = "MCP client"
+
+        private const val CLAUDE_CALLBACK_PATH = "/api/mcp/auth_callback"
+        private const val GROK_CALLBACK_PATH = "/connectors-oauth-exchange-code"
+
+        /**
+         * The https callbacks that may receive a code, by host, with the client each one belongs to. Host and path
+         * must match exactly; no query or fragment. Grok (web) sends its callback with a trailing slash
+         * (https://grok.com/connectors-oauth-exchange-code/), so both forms are listed.
+         */
+        private val CALLBACKS: Map<String, Pair<String, Set<String>>> = mapOf(
+            "claude.ai" to (CLAUDE to setOf(CLAUDE_CALLBACK_PATH)),
+            "claude.com" to (CLAUDE to setOf(CLAUDE_CALLBACK_PATH)),
+            "grok.com" to (GROK to setOf(GROK_CALLBACK_PATH, "$GROK_CALLBACK_PATH/")),
+        )
+
+        private fun callback(uri: String?) = runCatching { URI(uri) }.getOrNull()?.takeIf {
+            it.scheme == "https" && it.rawUserInfo == null && it.port == -1 && it.rawQuery == null && it.rawFragment == null
+        }?.let { u -> CALLBACKS[u.host?.lowercase()]?.takeIf { (_, paths) -> u.path in paths }?.first }
+
+        /** Claude's and Grok's OAuth callbacks only. */
+        fun allowedRedirect(uri: String?) = callback(uri) != null
+
+        /** The display name of the app behind a redirect URI: "Claude", "Grok", or [OTHER_CLIENT]. */
+        fun clientName(redirect: String?) = callback(redirect) ?: OTHER_CLIENT
     }
 }

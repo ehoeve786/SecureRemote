@@ -101,9 +101,11 @@ class McpServerService : Service() {
         val identify: (String) -> String? = { presented ->
             val expected = app.config.mcpBearerToken.orEmpty()
             val agent = app.agents.match(presented)
+            // "Claude" or "Grok", from the redirect URI the connection was paired with.
+            val oauthClient = if (agent == null) app.oauth.clientOf(presented) else null
             when {
                 agent != null -> agent
-                app.oauth.isValid(presented) -> "claude.ai"
+                oauthClient != null -> oauthClient
                 expected.isNotEmpty() && MessageDigest.isEqual(presented.toByteArray(), expected.toByteArray()) -> "mcp"
                 else -> null
             }

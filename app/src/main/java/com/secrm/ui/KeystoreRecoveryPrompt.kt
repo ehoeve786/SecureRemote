@@ -29,7 +29,7 @@ fun KeystoreRecoveryPrompt(app: SecureRemoteApp) {
         },
         confirmButton = {
             TextButton({
-                // Reset ends every grant too: claude.ai connections are not kept.
+                // Reset ends every grant too: Claude and Grok connections are not kept.
                 app.oauth.revokeAll()
                 app.config.resetStorage()
                 // The tunnel's cached "has config" flag and key must go too; the saved config it refers to is gone.

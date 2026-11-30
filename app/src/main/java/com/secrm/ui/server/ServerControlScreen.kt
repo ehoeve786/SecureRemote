@@ -129,7 +129,7 @@ private fun TailscaleSection(app: SecureRemoteApp) {
                 uri.openUri(authUrl)
             }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Public (Funnel) for claude.ai", style = MaterialTheme.typography.bodyMedium,
+            Text("Public (Funnel) for Claude and Grok", style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
             // Turning Funnel on makes the MCP server reachable from the internet, so it is confirmed first.
             // Turning it off only narrows access, so it applies at once.
@@ -141,9 +141,9 @@ private fun TailscaleSection(app: SecureRemoteApp) {
             onDismissRequest = { confirmPublic = false },
             title = { Text("Make the MCP server public?") },
             text = {
-                Text("Anyone on the internet who has the MCP bearer token, or a valid Claude connection, " +
+                Text("Anyone on the internet who has the MCP bearer token, or a valid Claude or Grok connection, " +
                     "can run commands on your enabled SSH connections. The pairing page is also public. " +
-                    "Only turn this on if you need claude.ai to reach this phone.")
+                    "Only turn this on if you need claude.ai or Grok to reach this phone.")
             },
             confirmButton = {
                 TextButton(onClick = {
@@ -280,7 +280,7 @@ private fun McpSection(app: SecureRemoteApp, onOpenAudit: () -> Unit) {
             }
             Spacer(Modifier.height(Space.xs))
             Text(
-                "Expose your saved SSH connections to Claude and other MCP clients.",
+                "Expose your saved SSH connections to Claude, Grok and other MCP clients.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
@@ -323,18 +323,31 @@ private fun McpSection(app: SecureRemoteApp, onOpenAudit: () -> Unit) {
 
             AgentTokensSection(app)
 
-            // claude.ai connector (OAuth via pairing code)
+            // claude.ai / Grok connector (OAuth via pairing code)
             val ts by app.tailscale.state.collectAsState()
             (ts as? com.secrm.core.tunnel.Tunnel.State.Up)?.takeIf { app.tailscale.public }?.let {
                 Spacer(Modifier.height(Space.md))
-                Text("Claude connector URL", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Connector URL (Claude, Grok)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("https://${it.name}/mcp", style = MaterialTheme.mono, color = MaterialTheme.colorScheme.onSurface)
             }
             var pairing by remember { mutableStateOf<String?>(null) }
+            // Which apps hold a live connection, named from the redirect URI each one paired with ("Claude", "Grok").
+            var connected by remember { mutableStateOf(app.oauth.connectedClients()) }
+            LaunchedEffect(pairing) {
+                while (true) { connected = app.oauth.connectedClients(); delay(2_000) }
+            }
             Spacer(Modifier.height(Space.md))
+            Text(
+                if (connected.isEmpty()) "No AI client connected" else "Connected: " + connected.joinToString(", "),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(Modifier.height(Space.sm))
             Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                PillButton("Pair Claude", PillStyle.Primary, Modifier.weight(1f)) { pairing = app.oauth.newPairingCode() }
-                PillButton("Disconnect Claude", PillStyle.Ghost, Modifier.weight(1f)) { app.oauth.revokeAll(); app.mcpSessions.closeAll(); pairing = null }
+                PillButton("Pair AI client", PillStyle.Primary, Modifier.weight(1f)) { pairing = app.oauth.newPairingCode() }
+                PillButton(
+                    if (connected.size == 1) "Disconnect ${connected.single()}" else "Disconnect all",
+                    PillStyle.Ghost, Modifier.weight(1f)
+                ) { app.oauth.revokeAll(); app.mcpSessions.closeAll(); pairing = null; connected = emptyList() }
             }
             pairing?.let {
                 Text("Pairing code (10 min, single use)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -399,15 +412,16 @@ private fun McpSection(app: SecureRemoteApp, onOpenAudit: () -> Unit) {
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(Modifier.padding(Space.md), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                        Text("Connect from Claude",
+                        Text("Connect from Claude or Grok",
                             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface,
                             fontWeight = FontWeight.Medium)
                         Text(
                             "1.  Start the server, connect Tailscale and turn on Public (Funnel).\n" +
-                            "2.  claude.ai → Settings → Connectors → Add custom connector,\n" +
-                            "    URL: the Claude connector URL above.\n" +
-                            "3.  Tap Connect. When asked, tap Pair Claude here and enter the code.\n\n" +
-                            "Claude's servers reach the phone from the internet, so Funnel is\n" +
+                            "2.  claude.ai → Settings → Connectors → Add custom connector, or\n" +
+                            "    Grok → Connectors → Add custom connector.\n" +
+                            "    URL: the connector URL above.\n" +
+                            "3.  Tap Connect. When asked, tap Pair AI client here and enter the code.\n\n" +
+                            "Claude's and Grok's servers reach the phone from the internet, so Funnel is\n" +
                             "needed; your servers stay private and are reached through each\n" +
                             "connection's Route through setting.",
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface
