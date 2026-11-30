@@ -185,14 +185,74 @@ class McpOAuthTest {
         assertEquals("", store[0])
     }
 
-    @Test fun onlyClaudeRedirectsAreAllowed() {
+    @Test fun onlyClaudeAndGrokRedirectsAreAllowed() {
         assertTrue(McpOAuth.allowedRedirect("https://claude.ai/api/mcp/auth_callback"))
         assertTrue(McpOAuth.allowedRedirect("https://claude.com/api/mcp/auth_callback"))
+        assertTrue(McpOAuth.allowedRedirect("https://grok.com/connectors-oauth-exchange-code/"))
+        assertTrue(McpOAuth.allowedRedirect("https://grok.com/connectors-oauth-exchange-code"))
+        assertTrue(McpOAuth.allowedRedirect("https://GROK.com/connectors-oauth-exchange-code/"))
+        assertFalse(McpOAuth.allowedRedirect("http://grok.com/connectors-oauth-exchange-code/"))
+        assertFalse(McpOAuth.allowedRedirect("https://grok.com.evil.com/connectors-oauth-exchange-code/"))
+        assertFalse(McpOAuth.allowedRedirect("https://evilgrok.com/connectors-oauth-exchange-code/"))
+        assertFalse(McpOAuth.allowedRedirect("https://x.grok.com/connectors-oauth-exchange-code/"))
+        assertFalse(McpOAuth.allowedRedirect("https://grok.com/connectors-oauth-exchange-code/evil"))
+        assertFalse(McpOAuth.allowedRedirect("https://grok.com/connectors-oauth-exchange-code//"))
+        assertFalse(McpOAuth.allowedRedirect("https://grok.com/api/mcp/auth_callback"))
+        assertFalse(McpOAuth.allowedRedirect("https://claude.ai/connectors-oauth-exchange-code/"))
+        assertFalse(McpOAuth.allowedRedirect("https://grok.com/connectors-oauth-exchange-code/?next=https://evil.com"))
+        assertFalse(McpOAuth.allowedRedirect("https://grok.com/connectors-oauth-exchange-code/#x"))
+        assertFalse(McpOAuth.allowedRedirect("https://evil.com@grok.com/connectors-oauth-exchange-code/"))
+        assertFalse(McpOAuth.allowedRedirect("https://grok.com:8443/connectors-oauth-exchange-code/"))
+        assertFalse(McpOAuth.allowedRedirect("https://grok.com/connectors-oauth-exchange-code/../api"))
+        assertFalse(McpOAuth.allowedRedirect("https://claude.ai/api/mcp/auth_callback/"))
         assertFalse(McpOAuth.allowedRedirect("http://claude.ai/callback"))
         assertFalse(McpOAuth.allowedRedirect("https://claude.ai.evil.com/callback"))
         assertFalse(McpOAuth.allowedRedirect("https://evil.com/?https://claude.ai"))
         assertFalse(McpOAuth.allowedRedirect(null))
         assertFalse(McpOAuth.allowedRedirect("not a uri"))
+    }
+
+    @Test fun clientNameComesFromTheRedirectHost() {
+        assertEquals("Claude", McpOAuth.clientName("https://claude.ai/api/mcp/auth_callback"))
+        assertEquals("Claude", McpOAuth.clientName("https://claude.com/api/mcp/auth_callback"))
+        assertEquals("Grok", McpOAuth.clientName("https://grok.com/connectors-oauth-exchange-code/"))
+        assertEquals("Grok", McpOAuth.clientName("https://grok.com/connectors-oauth-exchange-code"))
+        assertEquals(McpOAuth.OTHER_CLIENT, McpOAuth.clientName("https://evil.com/cb"))
+        assertEquals(McpOAuth.OTHER_CLIENT, McpOAuth.clientName(null))
+    }
+
+    @Test fun tokensRememberWhichClientTheyWereIssuedTo() {
+        val grok = "https://grok.com/connectors-oauth-exchange-code/"
+        val store = arrayOfNulls<String>(1)
+        val oauth = newOAuth(store)
+        val (claudeAccess, _) = requireNotNull(exchange(oauth, requireNotNull(pair(oauth, oauth.newPairingCode()))))
+        val grokCode = requireNotNull(oauth.authorize(oauth.newPairingCode(), challenge, grok))
+        val (grokAccess, grokRefresh) = requireNotNull(oauth.token(mapOf(
+            "grant_type" to "authorization_code", "code" to grokCode, "code_verifier" to verifier, "redirect_uri" to grok)))
+        assertEquals("Claude", oauth.clientOf(claudeAccess))
+        assertEquals("Grok", oauth.clientOf(grokAccess))
+        assertNull("refresh token is not an access token", oauth.clientOf(grokRefresh))
+        assertNull(oauth.clientOf("not-a-token"))
+        assertEquals(listOf("Claude", "Grok"), oauth.connectedClients())
+
+        // A refresh keeps the client, and so does a restart (the name is persisted with the token).
+        val (refreshed, _) = requireNotNull(oauth.token(mapOf("grant_type" to "refresh_token", "refresh_token" to grokRefresh)))
+        assertEquals("Grok", oauth.clientOf(refreshed))
+        val reloaded = newOAuth(store)
+        assertEquals("Grok", reloaded.clientOf(refreshed))
+        assertEquals("Claude", reloaded.clientOf(claudeAccess))
+
+        oauth.revokeAll()
+        assertEquals(emptyList<String>(), oauth.connectedClients())
+    }
+
+    @Test fun tokensStoredBeforeTheClientFieldAreClaude() {
+        val store = arrayOfNulls<String>(1)
+        val oauth = newOAuth(store)
+        val (access, _) = requireNotNull(exchange(oauth, requireNotNull(pair(oauth, oauth.newPairingCode()))))
+        // Rewrite the store in the older four-field format: "hash kind expires family".
+        store[0] = store[0]!!.lines().joinToString("\n") { it.split(' ').take(4).joinToString(" ") }
+        assertEquals("Claude", newOAuth(store).clientOf(access))
     }
 
     @Test fun malformedStoredLinesAreSkippedAtStartup() {

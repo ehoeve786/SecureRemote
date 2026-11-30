@@ -1,7 +1,7 @@
 # Secure Remote Manager — MCP Server Edition
 
 An Android MCP server that exposes the user's saved SSH connections to AI
-agents (Claude, etc.). Also functions as a lightweight SSH client for
+agents (Claude, Grok, etc.). Also functions as a lightweight SSH client for
 manual use.
 
 ## Stack

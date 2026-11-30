@@ -75,7 +75,7 @@ internal class RateLimit(
     }
 }
 
-/** OAuth discovery, registration, authorization (by pairing code) and token endpoints for claude.ai. */
+/** OAuth discovery, registration, authorization (by pairing code) and token endpoints for claude.ai and Grok. */
 internal fun Route.oauthRoutes(oauth: McpOAuth, mcpPath: String) {
     // Shared across callers, so a flood can briefly delay a refresh but cannot exhaust memory or CPU.
     val registerLimit = RateLimit(max = 20)
@@ -111,18 +111,18 @@ internal fun Route.oauthRoutes(oauth: McpOAuth, mcpPath: String) {
         }.getOrDefault(emptyList())
         if (uris.isEmpty() || !uris.all(McpOAuth::allowedRedirect)) {
             return@post call.json(HttpStatusCode.BadRequest) {
-                put("error", "invalid_redirect_uri"); put("error_description", "Only Claude can connect")
+                put("error", "invalid_redirect_uri"); put("error_description", ONLY_KNOWN_CLIENTS)
             }
         }
         call.json(HttpStatusCode.Created) {
-            put("client_id", "claude-" + System.nanoTime())
+            put("client_id", McpOAuth.clientName(uris.first()).lowercase().replace(' ', '-') + "-" + System.nanoTime())
             putJsonArray("redirect_uris") { uris.forEach { add(it) } }
             put("token_endpoint_auth_method", "none")
         }
     }
     get("/authorize") {
         val p = call.request.queryParameters
-        if (!McpOAuth.allowedRedirect(p["redirect_uri"])) return@get call.respondText("Only Claude can connect", status = HttpStatusCode.BadRequest)
+        if (!McpOAuth.allowedRedirect(p["redirect_uri"])) return@get call.respondText(ONLY_KNOWN_CLIENTS, status = HttpStatusCode.BadRequest)
         if (p["response_type"] != "code" || p["code_challenge_method"] != "S256" || p["code_challenge"].isNullOrEmpty()) {
             return@get call.respondRedirect(p["redirect_uri"] + "?error=invalid_request&state=" + enc(p["state"].orEmpty()))
         }
@@ -132,7 +132,7 @@ internal fun Route.oauthRoutes(oauth: McpOAuth, mcpPath: String) {
         val p = call.boundedText()?.let { parseQueryString(it) } ?: return@post call.respond(HttpStatusCode.PayloadTooLarge)
         if (!pairingLimit.allow()) return@post call.respondText("Too many tries. Wait a minute and try again.", status = HttpStatusCode.TooManyRequests)
         val redirect = p["redirect_uri"]
-        if (!McpOAuth.allowedRedirect(redirect)) return@post call.respondText("Only Claude can connect", status = HttpStatusCode.BadRequest)
+        if (!McpOAuth.allowedRedirect(redirect)) return@post call.respondText(ONLY_KNOWN_CLIENTS, status = HttpStatusCode.BadRequest)
         // PKCE is mandatory: without a challenge the code could never be redeemed.
         val challenge = p["code_challenge"]
         if (challenge.isNullOrEmpty()) return@post call.respondText("Missing code challenge", status = HttpStatusCode.BadRequest)
@@ -156,12 +156,14 @@ internal fun Route.oauthRoutes(oauth: McpOAuth, mcpPath: String) {
     }
 }
 
+private const val ONLY_KNOWN_CLIENTS = "Only Claude or Grok can connect"
+
 private fun pairingPage(redirect: String?, state: String?, challenge: String?, error: Boolean) = """
 <!doctype html><meta name=viewport content="width=device-width,initial-scale=1">
 <title>Connect to SecureRemote</title>
 <body style="font-family:sans-serif;max-width:420px;margin:40px auto;padding:0 16px">
-<h2>Connect Claude to SecureRemote</h2>
-<p>Open SecureRemote → Settings → MCP server, tap <b>Pair Claude</b> and enter the code.</p>
+<h2>Connect ${esc(McpOAuth.clientName(redirect))} to SecureRemote</h2>
+<p>Open SecureRemote → Settings → MCP server, tap <b>Pair AI client</b> and enter the code.</p>
 ${if (error) "<p style=color:#c00>That code is wrong or expired. Get a new one in the app.</p>" else ""}
 <form method=post action=/authorize>
 <input type=hidden name=redirect_uri value="${esc(redirect)}">

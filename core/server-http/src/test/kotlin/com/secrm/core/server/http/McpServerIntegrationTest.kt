@@ -232,6 +232,46 @@ class McpServerIntegrationTest {
         assertEquals(null, r.headers["location"])
     }
 
+    @Test fun grokCanRegisterAndPair() {
+        val grokRedirect = "https://grok.com/connectors-oauth-exchange-code/"
+        val reg = send(remotePort, "POST", "/register", remoteHost,
+            body = """{"client_name":"Grok","redirect_uris":["$grokRedirect"]}""")
+        assertEquals(201, reg.status)
+        assertTrue(reg.body, reg.json["client_id"]!!.jsonPrimitive.content.startsWith("grok-"))
+
+        val verifier = "a-verifier-long-enough-for-pkce-0123456789abc"
+        val challenge = Base64.getUrlEncoder().withoutPadding()
+            .encodeToString(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray()))
+        val q = "response_type=code&redirect_uri=${java.net.URLEncoder.encode(grokRedirect, "UTF-8")}" +
+            "&code_challenge=$challenge&code_challenge_method=S256&state=g"
+        val consent = send(remotePort, "GET", "/authorize?$q", remoteHost)
+        assertEquals(200, consent.status)
+        assertTrue(consent.body, consent.body.contains("Connect Grok to SecureRemote"))
+
+        val approve = send(remotePort, "POST", "/authorize", remoteHost,
+            headers = mapOf("Content-Type" to "application/x-www-form-urlencoded"),
+            body = form("redirect_uri" to grokRedirect, "state" to "g", "code_challenge" to challenge, "pairing" to oauth.newPairingCode()))
+        assertEquals(302, approve.status)
+        val location = requireNotNull(approve.headers["location"])
+        assertTrue(location, location.startsWith("$grokRedirect?code="))
+        val code = location.substringAfter("code=").substringBefore('&')
+        val token = send(remotePort, "POST", "/token", remoteHost,
+            headers = mapOf("Content-Type" to "application/x-www-form-urlencoded"),
+            body = form("grant_type" to "authorization_code", "code" to code, "code_verifier" to verifier, "redirect_uri" to grokRedirect))
+        assertEquals(200, token.status)
+        val access = token.json["access_token"]!!.jsonPrimitive.content
+        assertEquals("Grok", oauth.clientOf(access))
+        val listed = mcp(remotePort, remoteHost, access, """{"jsonrpc":"2.0","id":1,"method":"tools/list"}""")
+        assertTrue(listed.body, listed.body.contains("\"echo\""))
+    }
+
+    @Test fun registerRejectsGrokLookAlike() {
+        val r = send(remotePort, "POST", "/register", remoteHost,
+            body = """{"redirect_uris":["https://grok.com.evil.com/connectors-oauth-exchange-code/"]}""")
+        assertEquals(400, r.status)
+        assertTrue(r.body.contains("invalid_redirect_uri"))
+    }
+
     @Test fun oauthAuthorizeRejectsNonClaudeRedirect() {
         val r = send(remotePort, "POST", "/authorize", remoteHost,
             headers = mapOf("Content-Type" to "application/x-www-form-urlencoded"),

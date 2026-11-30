@@ -60,7 +60,7 @@ class McpHttpServer(
                     when (decision) {
                         is McpAuth.Decision.Deny -> {
                             if (decision.status == 401) {
-                                // Points claude.ai at the OAuth metadata (RFC 9728).
+                                // Points claude.ai and Grok at the OAuth metadata (RFC 9728).
                                 call.response.headers.append(
                                     HttpHeaders.WWWAuthenticate,
                                     "Bearer resource_metadata=\"${call.base()}/.well-known/oauth-protected-resource\""
