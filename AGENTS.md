@@ -10,30 +10,98 @@ Stack that is actually in the build files: Kotlin (JVM 17), Jetpack Compose (Mat
 
 App SDK: `minSdk` 30 (auth-bound Keystore), `targetSdk` 34, `compileSdk` 37, NDK `arm64-v8a` only. `versionCode` is `GITHUB_RUN_NUMBER` in CI, else 1. `versionName` is `1.0.0`.
 
-## Layout
+## Repository structure
 
-| Path | Role |
+Update this section when a path is added, moved, or removed. There is no `gradlew`, no `gradle/wrapper/`, and no `app/src/test` or `app/src/androidTest`. CI uses Gradle 9.7.1 and JDK 17 (Temurin). A full app build also needs Go (version in `core/gonet/go/go.mod`), `gomobile`/`gobind`, and the Android NDK, because `:core:tunnel` depends on `:core:gonet`.
+
+### Root
+
+| Path | What it is |
 | --- | --- |
-| `app/` | Compose UI, nav, foreground MCP service, host sessions, data stores, Tasker/MacroDroid plugin. Package `com.secrm`. |
-| `app/.../ui/` | Screens: `dashboard` (hosts), `terminal`, `sftp`, `keys`, `server` (settings), `audit`, `jobs`. `Nav.kt` is the tab graph. |
-| `app/.../data/` | `ConnectionRepository`, `KeyRepository`, `AgentTokens`, `JobStore`, `SnippetStore`, `McpPrefs`, `UiPrefs`, `TunnelProxy`. |
-| `app/.../service/McpServerService.kt` | Foreground service. Starts the Ktor host, idle stop, screen-off stop, sticky restart. |
-| `app/.../HostSessions.kt` | One SSH session, shell, and SFTP browser per connected host. |
-| `app/.../plugin/` | Tasker / MacroDroid action plugin (`PluginProtocol`). Hosts are pinned by signing-cert SHA-256. |
-| `core/design` | Aurora / Material 3 theme. Package is `com.secrm.design` (not `core.design`). |
-| `core/security` | `EncryptedConfigStore` (EncryptedSharedPreferences). Instrumented test in `androidTest`. |
-| `core/ssh` | JSch client, SFTP, host-key scan, local forwards, `rediscover` (DHCP address change). |
-| `core/domain` | `ToolSpec`, `CallDispatcher`, `ActionSignature` (HMAC-SHA256 over length-prefixed fields). |
-| `core/ssh-tools` | MCP SSH tool specs and handlers, `SavedConnection`, route memory, `Redact`. |
-| `core/server-mcp` | `ToolSpec` → MCP JSON (`McpProtocol`). |
-| `core/server-http` | Ktor host, `McpAuth`, `McpOAuth`, OAuth routes. Loopback bind; Tailscale Funnel is the public path. |
-| `core/mcp` | `McpAuditLog` (`filesDir/mcp_audit.jsonl`, 1 MB rotate). |
-| `core/tunnel` | Tailscale and WireGuard. `dial()` goes through the Go library. Not a mock. |
-| `core/gonet` | Userspace Tailscale (`tsnet`) and WireGuard, bound with gomobile (`go/`, module `secrm/srnet`). One Go runtime per process. |
-| `core/terminal` | Vendored ConnectBot termlib (`org.connectbot.terminal`, libvterm JNI) plus `com.secrm.core.terminal.TerminalBridge`. |
-| `.github/workflows/build.yml` | Unit tests, signed release APK on `main`, publish to the `latest` release, instrumented emulator job. |
+| `settings.gradle.kts` | Root name `SecureRemoteManager`. Includes `:app` and every `:core:*` module. Repos: Google, Maven Central, jitpack (JSch). |
+| `build.gradle.kts` | Plugin versions only, `apply false`: Android Gradle Plugin 9.3.2, Compose and serialization 2.3.21. |
+| `gradle.properties` | JVM args, AndroidX, official Kotlin style, `compileSdk` 37 suppression. |
+| `.gitignore` | Ignores `.gradle/`, `build/`, `.cxx/`, `local.properties`, IDE files, `*.keystore` / `*.jks` / `signing.jks`, and `libs/*.aar` (keeps `libs/.gitkeep`). |
+| `LICENSE` | One-line Apache-2.0 pointer, not the full license text. |
+| `README.md` | Short product blurb. Behind the tree; see the note at the top of this file. |
+| `AGENTS.md` | This file. |
+| `libs/.gitkeep` | Placeholder. Local AARs dropped in `libs/` are not committed. |
+| `.github/workflows/build.yml` | The only workflow. Jobs: `build` (Go tests, unit tests, signed release APK on `main` or debug otherwise), `publish` (upload `SecureRemote.apk` to the `latest` release), `instrumented` (emulator). |
 
-There is no Gradle wrapper in the repo. CI uses Gradle 9.7.1 and JDK 17 (Temurin). A full app build also needs Go (version in `core/gonet/go/go.mod`), `gomobile`/`gobind`, and the Android NDK, because `core:tunnel` depends on `core:gonet`.
+### `app/`
+
+Android application, namespace and `applicationId` `com.secrm`. Sources under `app/src/main/` only.
+
+| Path | What it is |
+| --- | --- |
+| `app/build.gradle.kts` | SDK levels, `arm64-v8a` only, CI signing (`signing.jks`, alias `secrm`), Compose, and module dependencies. |
+| `app/proguard-rules.pro` | Keeps JSch and Bouncy Castle. |
+| `app/src/main/AndroidManifest.xml` | `SecureRemoteApp`, launcher `MainActivity`, MCP foreground service, Tasker/MacroDroid plugin activity, receiver, and command service. `allowBackup` false. Cleartext traffic false. |
+| `app/src/main/res/values/strings.xml` | App name "Secure Remote Manager". |
+| `app/src/main/res/values/live_overlay.xml` | Floating theme for the plugin live terminal. |
+| `app/src/main/res/drawable/` | Launcher foreground/background/monochrome and `ic_stat_secrm` (notification icon). |
+| `app/src/main/res/mipmap-anydpi/` | Adaptive launcher icons. |
+
+`app/src/main/java/com/secrm/`:
+
+| Path | What it is |
+| --- | --- |
+| `SecureRemoteApp.kt` | `Application`. Builds the encrypted store, tunnels, OAuth, repositories, `CallDispatcher`, audit sink, and `SshTools.register`. |
+| `MainActivity.kt` | Launcher. Compose content, screenshot policy, starts MCP when Tailscale is enabled. `FragmentActivity` so biometric prompt can run. |
+| `HostSessions.kt` | `HostSession` / `HostSessions`: one SSH client, terminal bridge, and SFTP controller per connected host. |
+| `data/ConnectionRepository.kt` | Saved hosts in the encrypted store. Implements `SavedConnections`. |
+| `data/KeyRepository.kt` | Saved private keys (PEM stored separately from the key list). |
+| `data/AgentTokens.kt` | Named MCP bearer tokens; only SHA-256 is stored. |
+| `data/SnippetStore.kt` | Reusable commands. Terminal inserts them; MCP can run them by name. |
+| `data/JobStore.kt` | Scheduled commands (health checks). |
+| `data/McpPrefs.kt` | Idle timeout and stop-on-screen-off. Plain SharedPreferences, not secrets. |
+| `data/UiPrefs.kt` | Theme, dynamic color, allow-screenshots. Plain SharedPreferences. |
+| `data/TunnelProxy.kt` | JSch `Proxy` over a Go tunnel `Conn`. |
+| `service/McpServerService.kt` | Foreground MCP service: Ktor start/stop, idle watch, screen-off stop, sticky restart. |
+| `service/JobWorker.kt` | WorkManager worker plus `JobScheduling`. Runs due jobs and notifies. |
+| `plugin/PluginProtocol.kt` | Tasker/MacroDroid intent contract. Host packages pinned by signing-cert SHA-256. |
+| `plugin/EditSettingActivity.kt` | Plugin editor (exported `EDIT_SETTING`). |
+| `plugin/FireSettingReceiver.kt` | Exported `FIRE_SETTING` receiver. Runs only settings this app signed. |
+| `plugin/RunCommandService.kt` | Foreground service that runs a plugin command and returns output variables. |
+| `plugin/RunSetting.kt` | Plugin bundle fields and the HMAC that signs them (`ActionSignature`). |
+| `plugin/LiveOutput.kt` | Stream of a running plugin command (`LiveCommands`). |
+| `plugin/LiveTerminalActivity.kt` | Read-only floating terminal for that output. Applies the screenshot policy. |
+| `ui/Nav.kt` | Tab graph: Hosts, Terminal, Files, Keys, Settings, plus Audit and Jobs. |
+| `ui/HostPager.kt` | Switches the terminal and files tabs across connected hosts. |
+| `ui/ScreenshotPolicy.kt` | `FLAG_SECURE` unless the owner allowed screenshots. |
+| `ui/SensitiveClip.kt` | Clipboard helper that sets `IS_SENSITIVE`. |
+| `ui/KeystoreRecoveryPrompt.kt` | Shown when the encrypted store cannot be opened. |
+| `ui/common/States.kt` | Empty / error / not-connected `StateMessage`. |
+| `ui/dashboard/DashboardScreen.kt` | Host list and edit sheet (route, MCP exec/read, IP rediscover). |
+| `ui/terminal/TerminalScreen.kt` | Shell tab. |
+| `ui/terminal/SnippetSheet.kt` | Pick or edit a snippet to insert. |
+| `ui/terminal/PortForwardSheet.kt` | Local forwards on the live SSH session. |
+| `ui/sftp/SftpScreen.kt` | File browser. |
+| `ui/sftp/SftpController.kt` | SFTP listing, transfer, and local copies. |
+| `ui/keys/KeyManagementScreen.kt` | Generate or import keys. |
+| `ui/server/ServerControlScreen.kt` | Settings: appearance, Tailscale, WireGuard, MCP server, tokens, pairing. |
+| `ui/audit/AuditScreen.kt` | Tail of `mcp_audit.jsonl`. |
+| `ui/jobs/JobsScreen.kt` | Edit scheduled jobs. |
+
+### `core/`
+
+Each module has its own `build.gradle.kts`. Kotlin sources use the path `src/main/kotlin/com/secrm/core/...` unless noted.
+
+| Module | Key files |
+| --- | --- |
+| `core/design` | `Theme.kt` (`SecrmTheme`, `Palette`, `GlassCard`, `PillButton`), `Components.kt` (`StatusPill`, `SectionHeader`, `Tag`), `Icons.kt` (`SecrmIcons`). The README calls this Aurora. On-disk path is `src/main/kotlin/com/secrm/core/design/`, but the package and namespace are `com.secrm.design`. No tests. |
+| `core/security` | `EncryptedConfigStore.kt` only. Instrumented test: `src/androidTest/.../EncryptedConfigStoreTest.kt` (needs Android Keystore). No JVM unit test. |
+| `core/ssh` | `SshClientManager.kt` (connect, exec, PTY, forwards, host-key scan, `rediscover`), `SshAuth.kt` (password or PEM), `SftpClient.kt`. Unit test: `src/test/.../SshIntegrationTest.kt` (in-process Apache SSHD). |
+| `core/domain` | `Tool.kt` (`ToolSpec`, `ToolResult`, `CallDispatcher`, `Session`), `ActionSignature.kt`. Tests: `CallDispatcherTest.kt`, `ActionSignatureTest.kt`. |
+| `core/ssh-tools` | `SshTools.kt` (MCP tool handlers), `SavedConnections.kt` (`SavedConnection`, `connectSaved`), `SavedKey.kt`, `Snippets.kt` (placeholders and shell quoting), `McpSessionPool.kt`, `NetworkRoutes.kt`, `Redact.kt`. Tests: `SshToolsTest`, `McpToolsTest`, `SnippetsTest`, `NetworkRoutesTest`, `RouteMemoryTest`, `RedactTest`. |
+| `core/server-mcp` | `McpProtocol.kt` only. Test: `McpProtocolTest.kt`. |
+| `core/server-http` | `McpHttpServer.kt`, `McpAuth.kt`, `McpOAuth.kt`, `OAuthRoutes.kt` (discovery, register, authorize, token, rate limits). Tests: `McpServerIntegrationTest`, `McpAuthTest`, `McpOAuthTest`, `RateLimitTest`, `ClientRateLimitsTest`. |
+| `core/mcp` | `Audit.kt` (`AuditEntry`, `McpAuditLog`). No tests. |
+| `core/tunnel` | `Tunnel.kt` (shared start/stop/status), `TailscaleTunnel.kt` (embedded tsnet, Funnel to port 7824), `WireGuardTunnel.kt` (userspace, no `VpnService`). Depends on `:core:gonet`. No tests. |
+| `core/gonet` | gomobile Android library. `go/` is module `secrm/srnet`: `node.go` (tsnet node and Funnel), `wg.go` / `wgconfig.go` (userspace WireGuard), `proxy.go` (reverse proxy onto the MCP remote port), `conn.go` (TCP `Conn` for Kotlin), `interfaces.go` (Android netlink workaround), `cert_android.go` (Tailscale LocalAPI certs on Android), `ring.go` (in-memory log buffer), `tools.go` (tools-build import of `gomobile` bind), `internal/wgnetstack/tun.go`. Go tests: `proxy_test.go`, `ring_test.go`, `wgconfig_test.go`, `tun_test.go`. Generated bindings land in the build dir as `com.secrm.gonet.gen`, not in git. |
+| `core/terminal` | Two trees. `src/main/kotlin/com/secrm/core/terminal/TerminalBridge.kt` ties an `SshClientManager` to the emulator. `src/main/java/org/connectbot/terminal/` is vendored ConnectBot termlib (Compose `Terminal`, `TerminalEmulator`, `TerminalNative`, IME, selection, inline images, accessibility). Its `SensitiveClip.kt` is `copySensitive`, separate from `app/.../ui/SensitiveClip.kt`. `src/main/cpp/` is JNI (`Terminal.cpp`, `Terminal.h`, `CMakeLists.txt` project `cb_term`) plus vendored libvterm under `libvterm/` (MIT, see `libvterm/LICENSE`; its `t/` harness is not a Gradle test). `consumer-rules.pro` keeps the public terminal API and native methods. `src/main/res/values/strings.xml` is the library's strings. Unit test: `src/test/.../ImageDimensionsTest.kt`. Instrumented: `src/androidTest/.../TerminalThroughputTest.kt` and a small `AndroidManifest.xml`. NDK `arm64-v8a` only. |
+
+`libvterm` also ships its own `LICENSE`, `CONTRIBUTING`, `Makefile`, and `bin/` utilities. Leave that tree intact; Gradle builds it through CMake, not those files.
 
 ## MCP surface
 
