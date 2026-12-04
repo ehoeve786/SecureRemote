@@ -23,6 +23,8 @@ class McpSessionPool(
     private val scope: CoroutineScope,
     private val saved: SavedConnections,
     private val idleMs: Long = 60_000L,
+    /** A session kept for its port forwards is closed once no forward has had a client for this long. */
+    private val forwardIdleMs: Long = 30 * 60_000L,
     private val newClient: () -> SshClientManager,
 ) {
     /** [shared] is false for a private connection made for one call; it is never stored or reaped. */
@@ -97,7 +99,8 @@ class McpSessionPool(
 
     /**
      * Caller holds [lock]. A session with port forwards open is kept: closing it would close the forwards.
-     * It is still closed once the owner turns off MCP read access (which forwards need) or deletes the connection.
+     * It is still closed once the owner turns off MCP read access (which forwards need) or deletes the connection,
+     * or once no forward has had a client for [forwardIdleMs].
      */
     private fun scheduleReap(e: Entry) {
         e.reaper?.cancel()
@@ -105,7 +108,9 @@ class McpSessionPool(
             delay(idleMs)
             lock.withLock {
                 if (e.users != 0 || entries[e.conn.name] !== e) return@withLock
-                if (e.client.forwards.value.isEmpty() || saved.find(e.conn.name)?.allowMcpRead != true) evict(e) else scheduleReap(e)
+                val forwardsIdle = e.client.forwardsIdleMs()
+                if (forwardsIdle == null || forwardsIdle > forwardIdleMs || saved.find(e.conn.name)?.allowMcpRead != true) evict(e)
+                else scheduleReap(e)
             }
         }
     }

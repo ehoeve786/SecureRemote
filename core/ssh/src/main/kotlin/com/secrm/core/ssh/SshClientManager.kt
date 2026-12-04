@@ -42,7 +42,15 @@ data class SshConfig(
     val hostKey: String? = null,
     /** Name of the saved connection this is, for showing which host is live. */
     val name: String? = null,
+    /** How often to probe the link (ms). Short enough to beat the server's own ClientAliveInterval; every probe wakes the radio. */
+    val keepaliveMs: Int = DEFAULT_KEEPALIVE_MS,
 )
+
+/** Keepalive when a host does not set its own: 15 s, so the radio can sleep between probes. */
+const val DEFAULT_KEEPALIVE_MS = 15_000
+
+/** How many keepalive probes may go unanswered before the session ends: about 45 s, and never fewer than 3. */
+internal fun keepaliveCountMax(intervalMs: Int): Int = maxOf(3, 45_000 / intervalMs)
 
 private val log = ArrayDeque<String>()
 private const val ALIAS = "secrm-host"
@@ -94,7 +102,12 @@ class SshClientManager {
     val forwards: StateFlow<Map<Int, String>> = _forwards.asStateFlow()
 
     /** A forward's listener on the phone. Closing it ends the thread that accepts its clients. */
-    private class Listener(val server: ServerSocket)
+    private class Listener(val server: ServerSocket) {
+        /** Clients being relayed now. */
+        val clients = java.util.concurrent.atomic.AtomicInteger()
+        /** When a client last connected or left, or the forward opened (wall-clock ms). */
+        @Volatile var lastUsed = System.currentTimeMillis()
+    }
 
     private companion object {
         const val MAX_FORWARD_CLIENTS = 16
@@ -119,12 +132,14 @@ class SshClientManager {
             throw e
         }
         // Each client holds a thread for up to its preamble timeout, so the number at once is capped.
-        val clients = java.util.concurrent.atomic.AtomicInteger()
+        val listener = Listener(server)
+        val clients = listener.clients
         // Own threads, not the shared IO pool: accept and relay block for as long as the forward is open, and
         // enough forwards would otherwise take every IO thread the app's SSH, SFTP and MCP work runs on.
         kotlin.concurrent.thread(isDaemon = true, name = "ssh-forward-$localPort") {
             while (true) {
                 val client = try { server.accept() } catch (e: IOException) { break }
+                listener.lastUsed = System.currentTimeMillis()
                 if (clients.incrementAndGet() > MAX_FORWARD_CLIENTS) {
                     clients.decrementAndGet()
                     client.close()
@@ -138,12 +153,13 @@ class SshClientManager {
                         Log.w("SSH", "forward to $host:$port failed: ${e.javaClass.simpleName}")
                     } finally {
                         client.close()
+                        listener.lastUsed = System.currentTimeMillis()
                         clients.decrementAndGet()
                     }
                 }
             }
         }
-        synchronized(listeners) { listeners[localPort] = Listener(server) }
+        synchronized(listeners) { listeners[localPort] = listener }
         _forwards.update { it + (localPort to "$host:$port") }
         token
     }
@@ -184,6 +200,16 @@ class SshClientManager {
             sb.append(b.toChar())
         }
         return sb.toString().trimEnd('\r')
+    }
+
+    /**
+     * How long every open forward has gone without a client, in ms: 0 while any client is connected,
+     * and null when no forward is open.
+     */
+    fun forwardsIdleMs(now: Long = System.currentTimeMillis()): Long? = synchronized(listeners) {
+        if (listeners.isEmpty()) null
+        else if (listeners.values.any { it.clients.get() > 0 }) 0L
+        else now - listeners.values.maxOf { it.lastUsed }
     }
 
     /** Closes a forward made by [addLocalForward]. */
@@ -298,11 +324,12 @@ class SshClientManager {
                     })
             })
             if (cfg.auth is SshAuth.Password) s.setPassword((cfg.auth as SshAuth.Password).password)
-            // Probes the link every 5 s; six missed replies (30 s) end the session, so a drop is noticed. Under 10 s so a
-            // server with ClientAliveInterval 10 (the C3X) always sees traffic and never sends its own probe: the
-            // shell sessions there ended exactly when that first probe was due.
-            s.setServerAliveInterval(5_000)
-            s.setServerAliveCountMax(6)
+            // Probes the link at the host's interval (15 s unless set); about 45 s of missed replies end the session.
+            // A server with ClientAliveInterval 10 (the C3X) needs 5 s, so it always sees traffic and never sends its
+            // own probe: the shell sessions there ended exactly when that first probe was due.
+            val alive = cfg.keepaliveMs.coerceIn(5_000, 300_000)
+            s.setServerAliveInterval(alive)
+            s.setServerAliveCountMax(keepaliveCountMax(alive))
 
             try { s.connect(if (cfg.via != null) maxOf(cfg.connectTimeoutMs, 30_000) else cfg.connectTimeoutMs) } catch (t: Throwable) {
                 val presented = s.hostKey?.key
@@ -328,7 +355,7 @@ class SshClientManager {
             connectedName = cfg.name
             generation++
             _state.value = SshState.Connected(s.serverVersion ?: "unknown")
-            watchSession(s)
+            if (watching) watchSession(s)
             true
         } catch (t: Throwable) {
             Log.e("SSH", "connect failed", t)
@@ -447,20 +474,33 @@ class SshClientManager {
         cleanup(); _state.value = SshState.Disconnected
     }
 
-    private var watchdog: Job? = null
+    @Volatile private var watchdog: Job? = null
+    @Volatile private var watching = true
+
+    /**
+     * Turns the dead-link poll off (while the app is in the background, where nobody sees the state) or back on.
+     * Keepalives still run, so JSch still ends a dead session; turning the poll on checks it at once.
+     */
+    @Synchronized
+    fun setWatchdog(on: Boolean) {
+        watching = on
+        if (!on) { watchdog?.cancel(); watchdog = null; return }
+        val s = session ?: return
+        if (watchdog?.isActive != true) watchSession(s)
+    }
 
     /** JSch never reports a dead link on its own; poll it so the UI stops showing the host as connected. */
     private fun watchSession(s: Session) {
         watchdog?.cancel()
         watchdog = scope.launch {
             while (true) {
-                delay(5_000)
                 if (session !== s) return@launch
                 if (!s.isConnected) {
                     cleanup()
                     _state.value = SshState.Error("Connection lost")
                     return@launch
                 }
+                delay(5_000)
             }
         }
     }

@@ -33,6 +33,11 @@ import kotlinx.coroutines.launch
 @Composable
 fun ServerControlScreen(app: SecureRemoteApp, onBack: (() -> Unit)? = null, onOpenAudit: () -> Unit = {}, onOpenJobs: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
+    // Tunnel states refresh every few seconds only while this screen is open.
+    DisposableEffect(Unit) {
+        app.tailscale.watchClosely(true); app.wireguard.watchClosely(true)
+        onDispose { app.tailscale.watchClosely(false); app.wireguard.watchClosely(false) }
+    }
 
     Scaffold(
         topBar = {

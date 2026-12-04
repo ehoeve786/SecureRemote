@@ -46,8 +46,9 @@ internal class TerminalNative(callbacks: TerminalCallbacks) : AutoCloseable {
     private val lifetimeLock = ReentrantLock(true)
     private var inNativeCall = false
 
-    private inline fun <T> withNative(block: () -> T): T = lifetimeLock.withLock {
-        checkNotClosed()
+    /** Runs [block] on the live terminal; after [close] it returns [closed] instead, so a late caller cannot crash. */
+    private inline fun <T> withNative(closed: T, block: () -> T): T = lifetimeLock.withLock {
+        if (nativePtr == 0L) return closed
         check(!inNativeCall) { "Synchronous native reentry from a terminal callback is prohibited" }
         inNativeCall = true
         try {
@@ -74,7 +75,7 @@ internal class TerminalNative(callbacks: TerminalCallbacks) : AutoCloseable {
      */
     fun writeInput(buffer: ByteBuffer, length: Int): Int {
         require(buffer.isDirect && length >= 0 && length <= buffer.capacity()) { "Invalid direct buffer range" }
-        return withNative { nativeWriteInputBuffer(nativePtr, buffer, length) }
+        return withNative(0) { nativeWriteInputBuffer(nativePtr, buffer, length) }
     }
 
     /**
@@ -88,7 +89,7 @@ internal class TerminalNative(callbacks: TerminalCallbacks) : AutoCloseable {
      */
     fun writeInput(data: ByteArray, offset: Int = 0, length: Int = data.size - offset): Int {
         require(offset >= 0 && offset <= data.size && length >= 0 && length <= data.size - offset) { "Invalid input slice" }
-        return withNative { nativeWriteInputArray(nativePtr, data, offset, length) }
+        return withNative(0) { nativeWriteInputArray(nativePtr, data, offset, length) }
     }
 
     /**
@@ -102,7 +103,7 @@ internal class TerminalNative(callbacks: TerminalCallbacks) : AutoCloseable {
         require(rows > 0 && cols > 0 && cols <= Int.MAX_VALUE / CellData.STRIDE && rows <= Int.MAX_VALUE / cols) {
             "Invalid terminal dimensions"
         }
-        return withNative { nativeResize(nativePtr, rows, cols) }
+        return withNative(-1) { nativeResize(nativePtr, rows, cols) }
     }
 
     /**
@@ -113,7 +114,7 @@ internal class TerminalNative(callbacks: TerminalCallbacks) : AutoCloseable {
      * @param key VTermKey value
      * @return true if handled
      */
-    fun dispatchKey(modifiers: Int, key: Int): Boolean = withNative { nativeDispatchKey(nativePtr, modifiers, key) }
+    fun dispatchKey(modifiers: Int, key: Int): Boolean = withNative(false) { nativeDispatchKey(nativePtr, modifiers, key) }
 
     /**
      * Dispatch a character input to the terminal.
@@ -125,14 +126,14 @@ internal class TerminalNative(callbacks: TerminalCallbacks) : AutoCloseable {
      */
     fun dispatchCharacter(modifiers: Int, character: Int): Boolean {
         require(CellData.isScalar(character)) { "Invalid Unicode code point" }
-        return withNative { nativeDispatchCharacter(nativePtr, modifiers, character) }
+        return withNative(false) { nativeDispatchCharacter(nativePtr, modifiers, character) }
     }
 
     /** Fill bounded row/column requests in Kotlin-owned direct scratch. */
     fun getCells(buffer: ByteBuffer, requests: Int): Int {
         require(buffer.isDirect && !buffer.isReadOnly && buffer.capacity() >= CellData.BUFFER_BYTES)
         require(buffer.order() == java.nio.ByteOrder.nativeOrder() && requests in 0..CellData.MAX_REQUESTS)
-        return withNative { nativeGetCells(nativePtr, buffer, requests) }
+        return withNative(0) { nativeGetCells(nativePtr, buffer, requests) }
     }
 
     /**
@@ -148,7 +149,7 @@ internal class TerminalNative(callbacks: TerminalCallbacks) : AutoCloseable {
     fun setPaletteColors(colors: IntArray, count: Int = colors.size.coerceAtMost(16)): Int {
         require(count in 0..16) { "Can only set up to 16 ANSI palette colors" }
         require(colors.size >= count) { "Color array too small for requested count" }
-        return withNative { nativeSetPaletteColors(nativePtr, colors, count) }
+        return withNative(-1) { nativeSetPaletteColors(nativePtr, colors, count) }
     }
 
     /**
@@ -161,7 +162,7 @@ internal class TerminalNative(callbacks: TerminalCallbacks) : AutoCloseable {
      * @param background ARGB background color
      * @return 0 on success, -1 on error
      */
-    fun setDefaultColors(foreground: Int, background: Int): Int = withNative { nativeSetDefaultColors(nativePtr, foreground, background) }
+    fun setDefaultColors(foreground: Int, background: Int): Int = withNative(-1) { nativeSetDefaultColors(nativePtr, foreground, background) }
 
     /**
      * Enable or disable bold-as-bright color promotion.
@@ -172,11 +173,11 @@ internal class TerminalNative(callbacks: TerminalCallbacks) : AutoCloseable {
      * @param enabled true to enable bold-as-bright, false to disable
      * @return 0 on success, -1 on error
      */
-    fun setBoldHighbright(enabled: Boolean): Int = withNative { nativeSetBoldHighbright(nativePtr, enabled) }
+    fun setBoldHighbright(enabled: Boolean): Int = withNative(-1) { nativeSetBoldHighbright(nativePtr, enabled) }
 
     /**
      * Close the terminal and release native resources.
-     * After calling this, the Terminal instance cannot be used.
+     * Calls after this do nothing and return a neutral value.
      */
     override fun close() {
         lifetimeLock.withLock {
@@ -185,12 +186,6 @@ internal class TerminalNative(callbacks: TerminalCallbacks) : AutoCloseable {
                 nativeDestroy(nativePtr)
                 nativePtr = 0
             }
-        }
-    }
-
-    private fun checkNotClosed() {
-        if (nativePtr == 0L) {
-            throw IllegalStateException("Terminal has been closed")
         }
     }
 
@@ -211,10 +206,10 @@ internal class TerminalNative(callbacks: TerminalCallbacks) : AutoCloseable {
     private external fun nativePaste(ptr: Long, data: ByteArray)
     private external fun nativeBracketedPaste(ptr: Long): Boolean
 
-    fun pasteText(data: ByteArray) = withNative { nativePaste(nativePtr, data) }
+    fun pasteText(data: ByteArray) = withNative(Unit) { nativePaste(nativePtr, data) }
 
     /** Whether the remote program has turned on bracketed paste (DEC mode 2004). */
-    fun bracketedPaste(): Boolean = withNative { nativeBracketedPaste(nativePtr) }
+    fun bracketedPaste(): Boolean = withNative(false) { nativeBracketedPaste(nativePtr) }
     private external fun nativeGetCells(ptr: Long, buffer: ByteBuffer, requests: Int): Int
     private external fun nativeSetPaletteColors(ptr: Long, colors: IntArray, count: Int): Int
     private external fun nativeSetDefaultColors(ptr: Long, fgColor: Int, bgColor: Int): Int

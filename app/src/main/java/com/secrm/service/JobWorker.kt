@@ -29,7 +29,9 @@ class JobWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
         val app = applicationContext as SecureRemoteApp
         val now = System.currentTimeMillis()
         for (job in app.jobs.list()) {
-            if (now - job.lastRun < job.intervalMinutes * 60_000L) continue
+            // The worker wakes once per shortest interval, a little early or late; without slack a job it wakes for
+            // just before its time would wait a whole extra period.
+            if (now - job.lastRun < job.intervalMinutes * 60_000L - DUE_SLACK_MS) continue
             val (ok, summary) = runJob(app, job)
             app.jobs.recordRun(job.id, now, summary)
             if (!ok || job.notifyAlways) notify(job, ok, summary)
@@ -85,6 +87,7 @@ class JobWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
     companion object {
         const val CHANNEL = "secrm_jobs"
         private const val JOB_TIMEOUT_MS = 120_000L
+        private const val DUE_SLACK_MS = 5 * 60_000L
     }
 }
 
@@ -92,10 +95,13 @@ class JobWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
 object JobScheduling {
     private const val NAME = "secrm_jobs"
 
-    fun sync(ctx: Context, anyJobs: Boolean) {
+    /** How often the worker wakes: the shortest job interval, and never under WorkManager's 15-minute floor. */
+    fun periodMinutes(jobs: List<Job>): Long? = jobs.minOfOrNull { it.intervalMinutes }?.coerceAtLeast(15)
+
+    fun sync(ctx: Context, jobs: List<Job>) {
         val wm = WorkManager.getInstance(ctx)
-        if (!anyJobs) { wm.cancelUniqueWork(NAME); return }
-        val request = PeriodicWorkRequestBuilder<JobWorker>(15, TimeUnit.MINUTES)
+        val period = periodMinutes(jobs) ?: run { wm.cancelUniqueWork(NAME); return }
+        val request = PeriodicWorkRequestBuilder<JobWorker>(period, TimeUnit.MINUTES)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .build()
         wm.enqueueUniquePeriodicWork(NAME, ExistingPeriodicWorkPolicy.UPDATE, request)

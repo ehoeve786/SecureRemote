@@ -4,12 +4,13 @@ import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 /**
@@ -37,6 +38,19 @@ abstract class Tunnel(context: Context, private val scope: CoroutineScope, key: 
     protected val native = Dispatchers.IO.limitedParallelism(1)
     private var poller: Job? = null
 
+    /** Wakes the status poll early, e.g. when a screen showing the tunnel opens. */
+    private val wake = Channel<Unit>(Channel.CONFLATED)
+    @Volatile private var closely = false
+
+    /**
+     * While a screen shows this tunnel's state, poll an Up tunnel every 5 s; otherwise every minute, since the
+     * network callback restarts it after a network change anyway.
+     */
+    fun watchClosely(on: Boolean) {
+        closely = on
+        if (on) wake.trySend(Unit)
+    }
+
     protected abstract fun startNative()
     protected abstract fun stopNative()
     protected abstract fun status(): String?
@@ -62,7 +76,7 @@ abstract class Tunnel(context: Context, private val scope: CoroutineScope, key: 
                 return@launch
             }
             // Polls fast after a change and backs off while nothing changes, so an idle or waiting tunnel
-            // does not wake the device every second.
+            // does not wake the device every second. An Up tunnel nobody is looking at is polled once a minute.
             var wait = 1_000L
             while (isActive) {
                 val next = status()?.let { runCatching { JSONObject(it) }.getOrNull() }?.let { stateOf(it) }
@@ -70,9 +84,14 @@ abstract class Tunnel(context: Context, private val scope: CoroutineScope, key: 
                     mutableState.value = next
                     wait = 1_000L
                 } else {
-                    wait = minOf(wait * 2, if (mutableState.value is State.Up) 5_000L else 30_000L)
+                    val cap = when {
+                        mutableState.value !is State.Up -> 30_000L
+                        closely -> 5_000L
+                        else -> 60_000L
+                    }
+                    wait = minOf(wait * 2, cap)
                 }
-                delay(wait)
+                if (withTimeoutOrNull(wait) { wake.receive() } != null) wait = 1_000L
             }
         }
     }

@@ -42,6 +42,14 @@ class LiveTerminalActivity : ComponentActivity() {
                 .putExtra(EXTRA_OVERLAY, overlay)
     }
 
+    /** Not reused after this screen: its output was taken, so a recreated screen finishes at once. */
+    private var bridge: TerminalBridge? = null
+
+    override fun onDestroy() {
+        bridge?.close()
+        super.onDestroy()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Command output is shown here, so it stays out of screenshots and the recent-apps preview unless allowed in Settings.
@@ -57,6 +65,7 @@ class LiveTerminalActivity : ComponentActivity() {
         window.setGravity(if (overlay) Gravity.TOP else Gravity.CENTER)
         window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         val bridge = TerminalBridge.watching(output).apply { onEnd = { runOnUiThread { finish() } } }
+            .also { this.bridge = it }
         setContent {
             SecrmTheme {
                 Column(Modifier.fillMaxSize().background(Color(0xFF111111)).windowInsetsPadding(WindowInsets.safeDrawing)) {

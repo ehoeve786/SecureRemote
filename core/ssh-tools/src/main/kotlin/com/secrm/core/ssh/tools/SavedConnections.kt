@@ -30,7 +30,15 @@ data class SavedConnection(
     val allowMcpRead: Boolean = false,
     /** Opt-in: lets an MCP connect search the phone's networks for this host if its address changed (pinned key only). */
     val allowMcpRediscover: Boolean = false,
+    /** Seconds between keepalive probes. 5 for a server that drops quiet clients fast (ClientAliveInterval 10); longer saves battery. */
+    val keepaliveSeconds: Int = DEFAULT_KEEPALIVE_SECONDS,
 )
+
+/** Keepalive interval for hosts saved before the setting existed, and for new ones. */
+const val DEFAULT_KEEPALIVE_SECONDS = 15
+
+/** The choices the host editor offers. */
+val KEEPALIVE_CHOICES = listOf(5, 15, 30, 60)
 
 interface SavedConnections {
     fun list(): List<SavedConnection>
@@ -108,7 +116,10 @@ private suspend fun SshClientManager.connectOn(
     allowRediscover: Boolean,
     approvedKey: String?,
 ): Boolean {
-    fun cfg(host: String, key: String) = SshConfig(host = host, port = conn.port, username = conn.user, auth = auth, via = via, hostKey = key, name = conn.name)
+    fun cfg(host: String, key: String) = SshConfig(
+        host = host, port = conn.port, username = conn.user, auth = auth, via = via, hostKey = key, name = conn.name,
+        keepaliveMs = conn.keepaliveSeconds.coerceIn(5, 300) * 1000,
+    )
     val pinned = conn.hostKey ?: run {
         val seen = scanHostKey(conn.host, conn.port, via) ?: return false
         if (seen != approvedKey) return false

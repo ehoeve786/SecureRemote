@@ -14,6 +14,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -76,6 +77,26 @@ class SftpController(
     val messages: SharedFlow<SftpMessage> = _messages.asSharedFlow()
 
     init { scope.launch { for (job in jobs) job() } }
+
+    /** Stops any transfer and frees the browser and its SFTP session; for when its host is closed. */
+    fun close() {
+        cancelRequested = true
+        jobs.close()
+        scope.cancel()
+        client.close()
+    }
+
+    companion object {
+        private const val PARTIAL_DIR = "sftp-partial"
+        private const val PARTIAL_MAX_AGE_MS = 7 * 24 * 60 * 60_000L
+
+        /** Deletes partial downloads untouched for 7 days: a changed remote file leaves its old partial behind. */
+        fun prunePartials(cacheDir: java.io.File, now: Long = System.currentTimeMillis()) {
+            java.io.File(cacheDir, PARTIAL_DIR).listFiles()?.forEach { f ->
+                if (f.isFile && now - f.lastModified() > PARTIAL_MAX_AGE_MS) f.delete()
+            }
+        }
+    }
 
     /** Call when the screen shows: starts at the home folder for a new session, otherwise keeps what it had. */
     fun sync() {
@@ -238,7 +259,7 @@ class SftpController(
     }
 
     private fun partialFile(e: SftpEntry): java.io.File {
-        val dir = java.io.File(app.cacheDir, "sftp-partial").apply { mkdirs() }
+        val dir = java.io.File(app.cacheDir, PARTIAL_DIR).apply { mkdirs() }
         val key = java.security.MessageDigest.getInstance("SHA-256")
             .digest("${e.path}|${e.size}|${e.mtime}".toByteArray())
             .joinToString("") { "%02x".format(it) }

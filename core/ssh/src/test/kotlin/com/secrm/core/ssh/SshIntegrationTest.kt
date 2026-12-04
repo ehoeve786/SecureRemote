@@ -190,6 +190,38 @@ class SshIntegrationTest {
         }
     }
 
+    @Test fun forwardsReportHowLongTheyHaveBeenIdle() = runBlocking {
+        connectOrFail()
+        assertEquals(null, ssh.forwardsIdleMs())
+        val local = ServerSocket(0).use { it.localPort }
+        ssh.addLocalForward(local, "127.0.0.1", port, requireToken = false)
+        val opened = System.currentTimeMillis()
+        assertTrue(ssh.forwardsIdleMs(opened + 5_000)!! >= 4_000)
+        ssh.removeLocalForward(local)
+        assertEquals(null, ssh.forwardsIdleMs())
+    }
+
+    @Test fun keepaliveAllowsAboutFortyFiveSilentSeconds() {
+        assertEquals(9, keepaliveCountMax(5_000))
+        assertEquals(3, keepaliveCountMax(15_000))
+        assertEquals(3, keepaliveCountMax(60_000))
+    }
+
+    @Test fun idleSftpSessionClosesAndReopens() = runBlocking {
+        connectOrFail()
+        val sftp = SftpClient(ssh, idleMs = 200)
+        try {
+            val home = sftp.home()
+            assertTrue(sftp.isOpen)
+            kotlinx.coroutines.delay(1_000)
+            assertFalse(sftp.isOpen)
+            assertTrue(sftp.list(home).any { it.name == "hello.txt" })
+            assertTrue(ssh.activeSession()?.isConnected == true)
+        } finally {
+            sftp.close()
+        }
+    }
+
     @Test fun sftpWithoutAConnectionFailsCleanly() {
         assertThrows(IllegalStateException::class.java) { runBlocking { SftpClient(ssh).home() } }
     }

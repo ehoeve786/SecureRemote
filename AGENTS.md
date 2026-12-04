@@ -48,7 +48,7 @@ Android application, namespace and `applicationId` `com.secrm`. Sources under `a
 | --- | --- |
 | `SecureRemoteApp.kt` | `Application`. Builds the encrypted store, tunnels, OAuth, repositories, `CallDispatcher`, audit sink, and `SshTools.register`. |
 | `MainActivity.kt` | Launcher. Compose content, screenshot policy, starts MCP when Tailscale is enabled. `FragmentActivity` so biometric prompt can run. |
-| `HostSessions.kt` | `HostSession` / `HostSessions`: one SSH client, terminal bridge, and SFTP controller per connected host. |
+| `HostSessions.kt` | `HostSession` / `HostSessions`: one SSH client, terminal bridge, and SFTP controller per connected host. Background idle close (see Battery and memory). |
 | `data/ConnectionRepository.kt` | Saved hosts in the encrypted store. Implements `SavedConnections`. |
 | `data/KeyRepository.kt` | Saved private keys (PEM stored separately from the key list). |
 | `data/AgentTokens.kt` | Named MCP bearer tokens; only SHA-256 is stored. |
@@ -159,6 +159,22 @@ Settings copy for humans: start the server, connect Tailscale, turn on Public (F
 - Plugin results go only to Tasker or MacroDroid builds whose signing cert is in `PluginProtocol.HOST_SIGNERS`.
 - `ActionSignature` is for values that leave the app and come back. Do not compare signatures with `==`.
 - Funnel makes 7824 reachable on the internet. The confirmation dialog in `ServerControlScreen` is intentional.
+
+## Battery and memory
+
+Every SSH session costs radio wake-ups, so sessions are kept short-lived where nobody needs them:
+
+- **Keepalive** is per host (`SavedConnection.keepaliveSeconds`, choices 5/15/30/60, default 15; `SshConfig.keepaliveMs`). About 45 s of missed probes end a session (`keepaliveCountMax`). Use 5 s only for servers that drop quiet clients fast (the C3X, `ClientAliveInterval 10`).
+- **Background**: `MainActivity` `onStop` calls `HostSessions.onBackground()`. That stops each session's 5 s dead-link poll (`SshClientManager.setWatchdog`) and, after 10 min, closes hosts with no port forward and no file transfer, re-checking busy ones each minute. `onStart` cancels it.
+- **SFTP** opens its own SSH session (`openAuxSession`). `SftpClient` closes it after 60 s with no call and reopens on the next one.
+- **MCP forwards**: `McpSessionPool` closes a session kept for its forwards once no forward has had a client for 30 min (`SshClientManager.forwardsIdleMs`).
+- **MCP autostart**: `McpServerService.resume` (app open, fresh start only) starts the server only if Tailscale is on and `McpPrefs.autoStart` is set. The owner's Start sets it; the owner's Stop, the idle timeout, and screen-off clear it.
+- **Tunnel status poll**: an Up tunnel is polled every 60 s, or every 5 s while Settings is open (`Tunnel.watchClosely`).
+- **Jobs**: the worker period is the shortest job interval (minimum 15 min), with 5 min slack on "due".
+- **Native terminal memory**: `TerminalBridge.close()` stops its threads, drops buffered output, and frees the libvterm terminal. It runs on host close/replace and when `LiveTerminalActivity` is destroyed. The vendored `TerminalEmulator` gained `close()`, and `TerminalNative` calls after close return a neutral value instead of throwing, so a late UI call cannot crash.
+- **SFTP partial downloads** in `cacheDir/sftp-partial` older than 7 days are deleted at app start (`SftpController.prunePartials`). `SftpController.close()` runs on host close.
+
+Known gap: an SSH connect routed through a tunnel calls `Tunnel.start()`, which persists the tunnel as enabled (jobs, plugin, and MCP connects included). Left as is on purpose for now.
 
 ## CI
 
