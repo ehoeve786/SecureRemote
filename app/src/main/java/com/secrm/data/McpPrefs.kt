@@ -16,6 +16,13 @@ class McpPrefs(context: Context) {
     var lockOnScreenOff by mutableStateOf(p.getBoolean("lock_on_screen_off", false))
         private set
 
+    /**
+     * Whether the server should come back when the app opens: set when the owner starts it, cleared when the owner
+     * stops it or it stops itself (idle or screen off), so those stops last. On by default, as before this existed.
+     */
+    val autoStart: Boolean get() = p.getBoolean("auto_start", true)
+    fun chooseAutoStart(on: Boolean) { p.edit().putBoolean("auto_start", on).apply() }
+
     fun chooseIdleMinutes(m: Int) { idleMinutes = m; p.edit().putInt("idle_minutes", m).apply() }
     fun chooseLockOnScreenOff(on: Boolean) { lockOnScreenOff = on; p.edit().putBoolean("lock_on_screen_off", on).apply() }
 }

@@ -3,7 +3,12 @@ package com.secrm.core.ssh
 import com.jcraft.jsch.ChannelSftp
 import com.jcraft.jsch.Session
 import com.jcraft.jsch.SftpProgressMonitor
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -23,26 +28,54 @@ data class SftpEntry(
     val perms: String,
 )
 
-/** SFTP over a second channel of the SSH session already open in [ssh]; reopens it if the session is replaced. */
-class SftpClient(private val ssh: SshClientManager) {
+/**
+ * SFTP over its own SSH session to the host in [ssh]; reopens it if the session is replaced. The session is
+ * closed after [idleMs] with no SFTP call, so it does not keep its socket and keepalives open, and reopened on the next call.
+ */
+class SftpClient(private val ssh: SshClientManager, private val idleMs: Long = 60_000L) {
     private val lock = Mutex() // one SFTP request at a time on the channel
     @Volatile private var channel: ChannelSftp? = null
     @Volatile private var aux: Session? = null
     @Volatile private var gen = -1
+    private val active = java.util.concurrent.atomic.AtomicInteger()
+    private val idleScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    @Volatile private var idleClose: Job? = null
 
-    private suspend fun <T> run(block: (ChannelSftp) -> T): T = withContext(Dispatchers.IO) {
-        lock.withLock {
-            val ch = channel?.takeIf { it.isConnected && !it.isClosed && gen == ssh.generation } ?: run {
-                close()
-                val s = ssh.openAuxSession() ?: error("Not connected")
-                aux = s; gen = ssh.generation
-                (s.openChannel("sftp") as ChannelSftp).also { it.connect(10_000); channel = it }
+    /** Whether the SFTP session is open now. */
+    internal val isOpen: Boolean get() = aux != null
+
+    private suspend fun <T> run(block: (ChannelSftp) -> T): T {
+        active.incrementAndGet()
+        idleClose?.cancel()
+        try {
+            return withContext(Dispatchers.IO) {
+                lock.withLock {
+                    val ch = channel?.takeIf { it.isConnected && !it.isClosed && gen == ssh.generation } ?: run {
+                        closeChannel()
+                        val s = ssh.openAuxSession() ?: error("Not connected")
+                        aux = s; gen = ssh.generation
+                        (s.openChannel("sftp") as ChannelSftp).also { it.connect(10_000); channel = it }
+                    }
+                    try { block(ch) } catch (t: Throwable) { if (!ch.isConnected) channel = null; throw t }
+                }
             }
-            try { block(ch) } catch (t: Throwable) { if (!ch.isConnected) channel = null; throw t }
+        } finally {
+            if (active.decrementAndGet() == 0) scheduleIdleClose()
         }
     }
 
-    fun close() { runCatching { channel?.disconnect() }; aux?.let(ssh::releaseAux); channel = null; aux = null }
+    private fun scheduleIdleClose() {
+        idleClose?.cancel()
+        idleClose = idleScope.launch {
+            delay(idleMs)
+            lock.withLock { if (active.get() == 0) closeChannel() }
+        }
+    }
+
+    private fun closeChannel() { runCatching { channel?.disconnect() }; aux?.let(ssh::releaseAux); channel = null; aux = null }
+
+    /** Closes the SFTP session now. A later call opens it again. */
+    fun close() { idleClose?.cancel(); idleClose = null; closeChannel() }
 
     suspend fun home(): String = run { it.realpath(".") }
 

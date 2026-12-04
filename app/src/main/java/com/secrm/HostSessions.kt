@@ -10,7 +10,11 @@ import com.secrm.ui.sftp.Clip
 import com.secrm.ui.sftp.SftpController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -34,9 +38,21 @@ class HostSession(val name: String, val ssh: SshClientManager, app: SecureRemote
     fun terminal(): TerminalBridge? {
         if (ssh.state.value !is SshState.Connected) return null
         if (bridge == null || bridgeGeneration != ssh.generation) {
+            bridge?.close()
             bridge = TerminalBridge(ssh); bridgeGeneration = ssh.generation
         }
         return bridge
+    }
+
+    /** True when nothing needs the session while the app is away: no port forward and no file transfer. */
+    fun idle(): Boolean = ssh.forwards.value.isEmpty() && files.state.value.transfer == null
+
+    /** Ends the session and frees its terminal and file browser. */
+    @Synchronized
+    fun close() {
+        bridge?.close(); bridge = null
+        files.close()
+        ssh.shutdown()
     }
 }
 
@@ -85,7 +101,7 @@ class HostSessions(private val app: SecureRemoteApp) {
             ssh.shutdown()
             return why
         }
-        find(conn.name)?.ssh?.shutdown() // a dropped session under the same name
+        find(conn.name)?.close() // a dropped session under the same name
         all.update { list -> list.filter { it.name != conn.name } + HostSession(conn.name, ssh, app) }
         select(conn.name)
         return null
@@ -115,7 +131,37 @@ class HostSessions(private val app: SecureRemoteApp) {
     fun close(name: String) {
         val h = find(name) ?: return
         all.update { it - h }
-        h.ssh.shutdown()
+        h.close()
         if (picked.value == name) picked.value = null
+    }
+
+    private var backgroundClose: Job? = null
+
+    /**
+     * The app left the screen: stop polling the links, and after [BACKGROUND_IDLE_MS] close every host that has no
+     * port forward or file transfer, so idle sessions stop waking the radio with keepalives.
+     */
+    fun onBackground() {
+        all.value.forEach { it.ssh.setWatchdog(false) }
+        backgroundClose?.cancel()
+        backgroundClose = scope.launch {
+            delay(BACKGROUND_IDLE_MS)
+            // A host busy with a transfer or forward is checked again each minute and closed once it is idle.
+            while (all.value.isNotEmpty()) {
+                val idle = all.value.filter { it.idle() }
+                withContext(Dispatchers.IO) { idle.forEach { close(it.name) } }
+                delay(60_000L)
+            }
+        }
+    }
+
+    /** The app is on screen again: keep the hosts, and resume checking their links. */
+    fun onForeground() {
+        backgroundClose?.cancel(); backgroundClose = null
+        all.value.forEach { it.ssh.setWatchdog(true) }
+    }
+
+    private companion object {
+        const val BACKGROUND_IDLE_MS = 10 * 60_000L
     }
 }

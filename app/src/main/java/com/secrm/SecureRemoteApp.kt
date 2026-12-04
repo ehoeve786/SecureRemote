@@ -70,7 +70,9 @@ class SecureRemoteApp : Application() {
         agents = AgentTokens(config)
         snippets = SnippetStore(config)
         jobs = JobStore(config)
-        JobScheduling.sync(this, jobs.list().isNotEmpty())
+        JobScheduling.sync(this, jobs.list())
+        // Off the main thread: a partial download left for 7 days is not coming back.
+        Thread { runCatching { com.secrm.ui.sftp.SftpController.prunePartials(cacheDir) } }.start()
         // Bitwarden was removed: drop its stored login and wrapped key.
         listOf("bw.server", "bw.client_id", "bw.client_secret", "bw.user_key", "bw.device").forEach { config.remove(it) }
         runCatching { java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry("secrm_bitwarden") }

@@ -42,9 +42,20 @@ class TerminalBridge private constructor(
     /** Called once the output ends (the shell or command closed), from the drawing thread. */
     @Volatile var onEnd: (() -> Unit)? = null
 
-    // One thread at most, in order, that exits when idle: a bridge is replaced on every reconnect and never shut down.
+    // One thread at most, in order, that exits when idle; [close] shuts it down.
     private val writer = ThreadPoolExecutor(0, 1, 30, TimeUnit.SECONDS, LinkedBlockingQueue<Runnable>())
     @Volatile private var out: OutputStream? = null
+    @Volatile private var closed = false
+
+    // Output read but not yet drawn, and the room left for it (see MAX_QUEUED_BYTES).
+    private val queue = LinkedBlockingQueue<ByteArray>()
+    private val room = Semaphore(MAX_QUEUED_BYTES)
+
+    /** Runs [task] on the writer thread; dropped once the bridge is closed. */
+    private fun onWriter(task: () -> Unit) {
+        if (closed) return
+        try { writer.execute(task) } catch (_: java.util.concurrent.RejectedExecutionException) {}
+    }
 
     // Raw session output (last ~256 KB) and where it stood when Enter was last pressed, for copying
     // a long command's output without drag-selecting.
@@ -77,7 +88,7 @@ class TerminalBridge private constructor(
         // On the writer thread, as keystrokes are: onResize runs on the main thread, where Android refuses network
         // I/O. The refused write left the SSH cipher and sequence number one packet ahead of what was sent, so the
         // server dropped the session at the next packet.
-        onResize = { d -> writer.execute { ssh?.resizePty(d.columns, d.rows, d.widthPixels, d.heightPixels) } },
+        onResize = { d -> onWriter { ssh?.resizePty(d.columns, d.rows, d.widthPixels, d.heightPixels) } },
     )
 
     private var started: Boolean? = null
@@ -86,6 +97,7 @@ class TerminalBridge private constructor(
     suspend fun start(): Boolean = started ?: begin().also { started = it }
 
     private suspend fun begin(): Boolean {
+        if (closed) return false
         val input: InputStream
         val s = ssh
         if (s == null) {
@@ -99,13 +111,11 @@ class TerminalBridge private constructor(
         // snapshots, so a keyboard or sheet animation can hold it for a while. If the read waited on it, the SSH
         // library's buffer would fill and it would stop answering the server's keepalives, and a server that
         // probes often drops the session. The queue lets the read go on while the screen is busy.
-        val queue = LinkedBlockingQueue<ByteArray>()
-        val room = Semaphore(MAX_QUEUED_BYTES)
         var why: Throwable? = null
         thread(isDaemon = true, name = "ssh-term-read") {
             val buf = ByteArray(8192)
             why = runCatching {
-                while (true) {
+                while (!closed) {
                     val n = input.read(buf)
                     if (n < 0) break
                     room.acquire(n)
@@ -117,7 +127,7 @@ class TerminalBridge private constructor(
         thread(isDaemon = true, name = "ssh-term-draw") {
             while (true) {
                 val chunk = queue.take()
-                if (chunk === END) break
+                if (chunk === END || closed) break
                 emulator.writeInput(chunk, 0, chunk.size)
                 room.release(chunk.size)
                 synchronized(log) {
@@ -128,6 +138,7 @@ class TerminalBridge private constructor(
                     log.write(chunk, 0, chunk.size)
                 }
             }
+            if (closed) return@thread
             if (s != null) {
                 // Say so instead of leaving a dead terminal that silently ignores typing.
                 note("connection closed" + (why?.let { ": $it" } ?: ""))
@@ -143,10 +154,26 @@ class TerminalBridge private constructor(
     fun send(text: String) = send(text.toByteArray())
 
     fun send(data: ByteArray) {
+        if (closed) return
         if ('\r'.code.toByte() in data) synchronized(log) { mark = log.size() }
-        writer.execute {
+        onWriter {
             runCatching { out?.run { write(data); flush() } }.onFailure { note("send failed: $it") }
         }
+    }
+
+    /**
+     * Frees the bridge now: stops its threads, drops buffered output and frees the native terminal. Does not close
+     * the SSH shell, which belongs to the session. Safe to call more than once; later calls and input do nothing.
+     */
+    fun close() {
+        if (closed) return
+        closed = true
+        queue.clear(); queue.put(END) // ends the drawing thread
+        room.release(MAX_QUEUED_BYTES) // lets a reader waiting for room see [closed] and stop
+        writer.shutdown()
+        out = null
+        synchronized(log) { log.reset(); mark = 0 }
+        emulator.close()
     }
 
     private fun note(msg: String) {

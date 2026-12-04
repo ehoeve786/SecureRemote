@@ -33,6 +33,8 @@ import com.secrm.core.ssh.SshConfig
 import com.secrm.core.ssh.hostKeyFingerprint
 import com.secrm.core.ssh.SshState
 import com.secrm.core.ssh.tools.AuthMethod
+import com.secrm.core.ssh.tools.DEFAULT_KEEPALIVE_SECONDS
+import com.secrm.core.ssh.tools.KEEPALIVE_CHOICES
 import com.secrm.core.ssh.tools.SavedConnection
 import com.secrm.core.ssh.tools.connectSaved
 import com.secrm.design.*
@@ -360,6 +362,7 @@ private fun ConnectionFormSheet(
     var canExec by remember { mutableStateOf(initial?.allowMcpExec ?: false) }
     var canRead by remember { mutableStateOf(initial?.allowMcpRead ?: false) }
     var canRediscover by remember { mutableStateOf(initial?.allowMcpRediscover ?: false) }
+    var keepalive by remember { mutableStateOf(initial?.keepaliveSeconds ?: DEFAULT_KEEPALIVE_SECONDS) }
     var forgetKey by remember { mutableStateOf(false) }
 
     val savedKeys = remember { app.keys.list() }
@@ -477,6 +480,18 @@ private fun ConnectionFormSheet(
                 }
             }
 
+            Text("Keepalive", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val keepaliveChoices = (KEEPALIVE_CHOICES + keepalive).distinct().sorted()
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                keepaliveChoices.forEachIndexed { i, v ->
+                    SegmentedButton(keepalive == v, { keepalive = v }, SegmentedButtonDefaults.itemShape(i, keepaliveChoices.size)) { Text("${v}s") }
+                }
+            }
+            Text(
+                "How often the connection is checked. Longer saves battery; use 5s for a server that drops quiet clients after 10s.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
             Text("MCP exposure", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             ListItem(
                 headlineContent = { Text("Allow ssh.exec") },
@@ -527,6 +542,7 @@ private fun ConnectionFormSheet(
                         allowMcpExec = canExec,
                         allowMcpRead = canRead,
                         allowMcpRediscover = canRediscover && (canExec || canRead),
+                        keepaliveSeconds = keepalive,
                     ))
                 }
             }

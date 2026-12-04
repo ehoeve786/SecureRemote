@@ -103,6 +103,9 @@ sealed interface TerminalEmulator {
      */
     fun writeInput(data: ByteArray, offset: Int = 0, length: Int = data.size - offset)
 
+    /** Frees the native terminal now rather than at garbage collection. Later calls do nothing. */
+    fun close()
+
     /**
      * Write data to the terminal using ByteBuffer (more efficient for large data).
      */
@@ -515,7 +518,7 @@ internal class TerminalEmulatorImpl(
     }
 
     // Native terminal instance - MUST be initialized AFTER damageLock and other state
-    private val terminalNative by lazy {
+    private val nativeHolder = lazy {
         TerminalNative(this).apply {
             resize(initialRows, initialCols)
             if (setBoldHighbright(boldAsBright) != 0) {
@@ -524,8 +527,14 @@ internal class TerminalEmulatorImpl(
         }
     }
 
+    private val terminalNative by nativeHolder
+
     // Parser for OSC sequences
     private val oscParser = OscParser()
+
+    override fun close() {
+        if (nativeHolder.isInitialized()) terminalNative.close()
+    }
 
     // ================================================================================
     // Public API

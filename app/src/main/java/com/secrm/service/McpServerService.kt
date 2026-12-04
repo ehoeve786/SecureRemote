@@ -37,13 +37,25 @@ class McpServerService : Service() {
         private const val NOTIF_ID = 7301
         private const val START = "start"
         private const val STOP = "stop"
+        /** The owner started the server: it also comes back when the app next opens. */
         fun start(ctx: Context) {
+            (ctx.applicationContext as SecureRemoteApp).mcp.chooseAutoStart(true)
+            launch(ctx)
+        }
+        /** The owner stopped the server: it stays off until started again. */
+        fun stop(ctx: Context) {
+            (ctx.applicationContext as SecureRemoteApp).mcp.chooseAutoStart(false)
+            ctx.startService(Intent(ctx, McpServerService::class.java).setAction(STOP))
+        }
+        /** On app open: brings the server back only if Tailscale is on and the server was not stopped since. */
+        fun resume(ctx: Context) {
+            val app = ctx.applicationContext as SecureRemoteApp
+            if (app.tailscale.enabled && app.mcp.autoStart && !_running.value) launch(ctx)
+        }
+        private fun launch(ctx: Context) {
             val i = Intent(ctx, McpServerService::class.java).setAction(START)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ctx.startForegroundService(i)
             else ctx.startService(i)
-        }
-        fun stop(ctx: Context) {
-            ctx.startService(Intent(ctx, McpServerService::class.java).setAction(STOP))
         }
 
         private val lastActivity = AtomicLong(System.currentTimeMillis())
@@ -158,7 +170,9 @@ class McpServerService : Service() {
         }
     }
 
+    /** A stop the server made itself (idle or screen off): it stays off until the owner starts it. */
     private fun stopAndQuit() {
+        (application as SecureRemoteApp).mcp.chooseAutoStart(false)
         stopServer()
         stopSelf()
     }

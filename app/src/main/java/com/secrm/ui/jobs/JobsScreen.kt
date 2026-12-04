@@ -42,7 +42,7 @@ fun JobsScreen(app: SecureRemoteApp, onBack: () -> Unit) {
 
     fun changed() {
         jobs = app.jobs.list()
-        JobScheduling.sync(ctx, jobs.isNotEmpty())
+        JobScheduling.sync(ctx, jobs)
     }
 
     Scaffold(

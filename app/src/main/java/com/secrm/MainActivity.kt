@@ -16,10 +16,22 @@ import com.secrm.ui.applyScreenshotPolicy
 
 /** FragmentActivity: required by BiometricPrompt. */
 class MainActivity : FragmentActivity() {
+    override fun onStart() {
+        super.onStart()
+        (application as SecureRemoteApp).sessions.onForeground()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // A rotation stops and starts the activity at once; that is not leaving the app.
+        if (!isChangingConfigurations) (application as SecureRemoteApp).sessions.onBackground()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // A foreground service keeps the tailnet's network alive in the background (and serves Funnel).
-        if ((application as SecureRemoteApp).tailscale.enabled) com.secrm.service.McpServerService.start(this)
+        // A foreground service keeps the tailnet's network alive in the background (and serves Funnel). Only on a
+        // fresh start, not a rotation, and not after the owner or the idle timer stopped it.
+        if (savedInstanceState == null) com.secrm.service.McpServerService.resume(this)
         val app = application as SecureRemoteApp
         setContent {
             // Keeps tokens, keys, the audit log and terminal output out of screenshots, screen recordings and the
