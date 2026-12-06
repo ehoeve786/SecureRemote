@@ -42,7 +42,7 @@ class McpServerService : Service() {
             (ctx.applicationContext as SecureRemoteApp).mcp.chooseAutoStart(true)
             launch(ctx)
         }
-        /** The owner stopped the server: it stays off until started again. */
+        /** The owner stopped the server: it stays off until started again. Does not change start-on-boot. */
         fun stop(ctx: Context) {
             (ctx.applicationContext as SecureRemoteApp).mcp.chooseAutoStart(false)
             ctx.startService(Intent(ctx, McpServerService::class.java).setAction(STOP))
@@ -51,6 +51,27 @@ class McpServerService : Service() {
         fun resume(ctx: Context) {
             val app = ctx.applicationContext as SecureRemoteApp
             if (app.tailscale.enabled && app.mcp.autoStart && !_running.value) launch(ctx)
+        }
+
+        /**
+         * Boot and app update. Uses [com.secrm.data.McpPrefs.startOnBoot], not [com.secrm.data.McpPrefs.autoStart],
+         * so an idle stop or the owner's Stop does not keep the next boot from starting the server.
+         * Swallows a refused foreground start (background limit, missing notification permission).
+         */
+        fun startFromBoot(ctx: Context) {
+            val app = ctx.applicationContext as SecureRemoteApp
+            val startOnBoot = app.mcp.startOnBoot
+            val tailscaleOn = app.tailscale.enabled
+            if (!BootStart.shouldLaunch(startOnBoot, tailscaleOn, _running.value)) {
+                Log.i(TAG, "Not starting from boot (startOnBoot=$startOnBoot, tailscale=$tailscaleOn, running=${_running.value})")
+                return
+            }
+            try {
+                launch(ctx)
+                Log.i(TAG, "Starting MCP server from boot")
+            } catch (e: Exception) {
+                Log.w(TAG, "Boot start refused: ${e.javaClass.simpleName}: ${e.message}")
+            }
         }
         private fun launch(ctx: Context) {
             val i = Intent(ctx, McpServerService::class.java).setAction(START)
@@ -81,9 +102,12 @@ class McpServerService : Service() {
         when (i?.action) {
             // null: Android re-created the service (START_STICKY) after killing the process. Tailscale
             // resumes on its own then, so without this its proxy answers every agent with 502.
-            // If Android refuses a foreground start from the background, stop instead of crash-looping.
-            START -> startServer()
-            null -> runCatching { startServer() }.onFailure { Log.w(TAG, "Restart refused: ${it.message}"); stopSelf() }
+            // START is the owner, app-open resume, or boot. A refused foreground start (background
+            // limit, notification permission) stops the service instead of crash-looping.
+            START, null -> runCatching { startServer() }.onFailure {
+                Log.w(TAG, "Start refused: ${it.javaClass.simpleName}: ${it.message}")
+                stopSelf()
+            }
             STOP -> { stopServer(); stopSelf() }
         }
         return START_STICKY
@@ -170,7 +194,7 @@ class McpServerService : Service() {
         }
     }
 
-    /** A stop the server made itself (idle or screen off): it stays off until the owner starts it. */
+    /** A stop the server made itself (idle or screen off). Boot start stays as the owner set it. */
     private fun stopAndQuit() {
         (application as SecureRemoteApp).mcp.chooseAutoStart(false)
         stopServer()

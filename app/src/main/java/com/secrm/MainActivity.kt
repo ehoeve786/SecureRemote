@@ -31,6 +31,7 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         // A foreground service keeps the tailnet's network alive in the background (and serves Funnel). Only on a
         // fresh start, not a rotation, and not after the owner or the idle timer stopped it.
+        // Start-on-boot is a separate setting (BootReceiver) and does not go through this flag.
         if (savedInstanceState == null) com.secrm.service.McpServerService.resume(this)
         val app = application as SecureRemoteApp
         setContent {

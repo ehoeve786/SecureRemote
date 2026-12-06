@@ -1,9 +1,16 @@
 package com.secrm.ui.server
 
+import android.Manifest
 import android.content.ClipData
 import com.secrm.ui.sensitiveClip
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -18,14 +25,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import com.secrm.SecureRemoteApp
 import com.secrm.core.tunnel.Tunnel
 import com.secrm.design.*
+import com.secrm.service.BootReceiver
 import com.secrm.service.McpServerService
 import kotlinx.coroutines.launch
 
@@ -324,6 +337,9 @@ private fun McpSection(app: SecureRemoteApp, onOpenAudit: () -> Unit) {
             }
 
             Spacer(Modifier.height(Space.sm))
+            StartOnBootRow(app)
+
+            Spacer(Modifier.height(Space.sm))
             PillButton("View audit log", PillStyle.Ghost, Modifier.fillMaxWidth(), onClick = onOpenAudit)
 
             AgentTokensSection(app)
@@ -442,6 +458,95 @@ private fun McpSection(app: SecureRemoteApp, onOpenAudit: () -> Unit) {
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun StartOnBootRow(app: SecureRemoteApp) {
+    val ctx = LocalContext.current
+    var notifOk by remember { mutableStateOf(notificationsAllowed(ctx)) }
+    var batteryOk by remember { mutableStateOf(batteryUnrestricted(ctx)) }
+    fun refresh() {
+        notifOk = notificationsAllowed(ctx)
+        batteryOk = batteryUnrestricted(ctx)
+    }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) refresh()
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    val askBattery = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { refresh() }
+    val askNotif = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        refresh()
+        promptBatteryExemption(ctx, askBattery::launch)
+    }
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Start MCP on boot", style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    "After unlock, and after an app update, when Tailscale is turned on. Stop, idle, and screen-off pause the server but leave this on.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(app.mcp.startOnBoot, onCheckedChange = { on ->
+                app.mcp.chooseStartOnBoot(on)
+                runCatching { BootReceiver.setComponentEnabled(ctx, on) }
+                if (on) requestBootPermissions(ctx, askNotif::launch) {
+                    promptBatteryExemption(ctx, askBattery::launch)
+                }
+            })
+        }
+        Spacer(Modifier.height(Space.xs))
+        Text(
+            "Notifications: ${if (notifOk) "allowed" else "not allowed"}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            "Battery: ${if (batteryOk) "unrestricted" else "optimized"}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (app.mcp.startOnBoot && (!notifOk || !batteryOk)) {
+            TextButton(onClick = {
+                requestBootPermissions(ctx, askNotif::launch) { promptBatteryExemption(ctx, askBattery::launch) }
+            }) { Text("Allow notifications and battery") }
+        }
+    }
+}
+
+/** Runtime notification permission is Android 13+. Older releases already allow the server notification. */
+private fun notificationsAllowed(ctx: Context): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
+    return ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+}
+
+private fun batteryUnrestricted(ctx: Context): Boolean =
+    ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
+
+private fun requestBootPermissions(ctx: Context, askNotification: (String) -> Unit, askBattery: () -> Unit) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notificationsAllowed(ctx)) {
+        askNotification(Manifest.permission.POST_NOTIFICATIONS)
+    } else {
+        askBattery()
+    }
+}
+
+/** Direct exemption dialog, then the system battery list if this device has no such dialog. */
+private fun promptBatteryExemption(ctx: Context, launch: (Intent) -> Unit) {
+    if (batteryUnrestricted(ctx)) return
+    val direct = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+        .setData(Uri.parse("package:${ctx.packageName}"))
+    try {
+        launch(direct)
+    } catch (_: Exception) {
+        // No exemption dialog on this device, or it refused the direct intent. Open the battery list.
+        runCatching { launch(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
     }
 }
 

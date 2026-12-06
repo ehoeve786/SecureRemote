@@ -12,7 +12,7 @@ App SDK: `minSdk` 30 (auth-bound Keystore), `targetSdk` 34, `compileSdk` 37, NDK
 
 ## Repository structure
 
-Update this section when a path is added, moved, or removed. There is no `gradlew`, no `gradle/wrapper/`, and no `app/src/test` or `app/src/androidTest`. CI uses Gradle 9.7.1 and JDK 17 (Temurin). A full app build also needs Go (version in `core/gonet/go/go.mod`), `gomobile`/`gobind`, and the Android NDK, because `:core:tunnel` depends on `:core:gonet`.
+Update this section when a path is added, moved, or removed. There is no `gradlew`, no `gradle/wrapper/`, and no `app/src/androidTest`. App unit tests live in `app/src/test` (boot start). CI uses Gradle 9.7.1 and JDK 17 (Temurin). A full app build also needs Go (version in `core/gonet/go/go.mod`), `gomobile`/`gobind`, and the Android NDK, because `:core:tunnel` depends on `:core:gonet`.
 
 ### Root
 
@@ -30,13 +30,13 @@ Update this section when a path is added, moved, or removed. There is no `gradle
 
 ### `app/`
 
-Android application, namespace and `applicationId` `com.secrm`. Sources under `app/src/main/` only.
+Android application, namespace and `applicationId` `com.secrm`. Sources under `app/src/main/`. Unit tests under `app/src/test`.
 
 | Path | What it is |
 | --- | --- |
 | `app/build.gradle.kts` | SDK levels, `arm64-v8a` only, CI signing (`signing.jks`, alias `secrm`), Compose, and module dependencies. |
 | `app/proguard-rules.pro` | Keeps JSch and Bouncy Castle. |
-| `app/src/main/AndroidManifest.xml` | `SecureRemoteApp`, launcher `MainActivity`, MCP foreground service, Tasker/MacroDroid plugin activity, receiver, and command service. `allowBackup` false. Cleartext traffic false. |
+| `app/src/main/AndroidManifest.xml` | `SecureRemoteApp`, launcher `MainActivity`, MCP foreground service, boot receiver (disabled until start-on-boot is on), Tasker/MacroDroid plugin activity, receiver, and command service. `RECEIVE_BOOT_COMPLETED` and `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`. `allowBackup` false. Cleartext traffic false. |
 | `app/src/main/res/values/strings.xml` | App name "Secure Remote Manager". |
 | `app/src/main/res/values/live_overlay.xml` | Floating theme for the plugin live terminal. |
 | `app/src/main/res/drawable/` | Launcher foreground/background/monochrome and `ic_stat_secrm` (notification icon). |
@@ -54,10 +54,11 @@ Android application, namespace and `applicationId` `com.secrm`. Sources under `a
 | `data/AgentTokens.kt` | Named MCP bearer tokens; only SHA-256 is stored. |
 | `data/SnippetStore.kt` | Reusable commands. Terminal inserts them; MCP can run them by name. |
 | `data/JobStore.kt` | Scheduled commands (health checks). |
-| `data/McpPrefs.kt` | Idle timeout and stop-on-screen-off. Plain SharedPreferences, not secrets. |
+| `data/McpPrefs.kt` | Idle timeout, stop-on-screen-off, app-open resume (`autoStart`), and start-on-boot. Plain SharedPreferences (`mcp`), not secrets. |
 | `data/UiPrefs.kt` | Theme, dynamic color, allow-screenshots. Plain SharedPreferences. |
 | `data/TunnelProxy.kt` | JSch `Proxy` over a Go tunnel `Conn`. |
-| `service/McpServerService.kt` | Foreground MCP service: Ktor start/stop, idle watch, screen-off stop, sticky restart. |
+| `service/McpServerService.kt` | Foreground MCP service: Ktor start/stop, idle watch, screen-off stop, sticky restart. `startFromBoot` is the boot path. |
+| `service/BootReceiver.kt` | `BOOT_COMPLETED`, Samsung/HTC `QUICKBOOT_POWERON`, and `MY_PACKAGE_REPLACED`. Not direct-boot aware. `BootStart` is the action filter and the launch check. |
 | `service/JobWorker.kt` | WorkManager worker plus `JobScheduling`. Runs due jobs and notifies. |
 | `plugin/PluginProtocol.kt` | Tasker/MacroDroid intent contract. Host packages pinned by signing-cert SHA-256. |
 | `plugin/EditSettingActivity.kt` | Plugin editor (exported `EDIT_SETTING`). |
@@ -141,7 +142,7 @@ Look-alike hosts are rejected. Each token stores that client name. Lines saved b
 3. Else the static remote bearer — `"mcp"`.
 4. Local port does not go through `clientOf`; the HTTP layer falls back to `"mcp"`.
 
-`AgentTokens` (`app/.../data/AgentTokens.kt`) stores only SHA-256 of each token in the encrypted store (`mcp.agent_tokens`). The plaintext is returned once from `create`. `revoke` keeps the row. `McpPrefs` is ordinary SharedPreferences (`mcp`): idle minutes (default 30, 0 = never) and stop-on-screen-off. It does not hold tokens.
+`AgentTokens` (`app/.../data/AgentTokens.kt`) stores only SHA-256 of each token in the encrypted store (`mcp.agent_tokens`). The plaintext is returned once from `create`. `revoke` keeps the row. `McpPrefs` is ordinary SharedPreferences (`mcp`): idle minutes (default 30, 0 = never), stop-on-screen-off, `autoStart` (app-open resume, default on), and `startOnBoot` (default off). It does not hold tokens.
 
 Settings copy for humans: start the server, connect Tailscale, turn on Public (Funnel), add the connector URL `https://<tailnet-name>/mcp` in Claude or Grok, then Pair AI client and enter the code.
 
@@ -159,6 +160,7 @@ Settings copy for humans: start the server, connect Tailscale, turn on Public (F
 - Plugin results go only to Tasker or MacroDroid builds whose signing cert is in `PluginProtocol.HOST_SIGNERS`.
 - `ActionSignature` is for values that leave the app and come back. Do not compare signatures with `==`.
 - Funnel makes 7824 reachable on the internet. The confirmation dialog in `ServerControlScreen` is intentional.
+- `McpPrefs.startOnBoot` defaults off. Do not start the MCP server from `BootReceiver` unless that flag is set, and do not clear it from the idle timeout, screen-off, or the owner's Stop.
 
 ## Battery and memory
 
@@ -168,13 +170,37 @@ Every SSH session costs radio wake-ups, so sessions are kept short-lived where n
 - **Background**: `MainActivity` `onStop` calls `HostSessions.onBackground()`. That stops each session's 5 s dead-link poll (`SshClientManager.setWatchdog`) and, after 10 min, closes hosts with no port forward and no file transfer, re-checking busy ones each minute. `onStart` cancels it.
 - **SFTP** opens its own SSH session (`openAuxSession`). `SftpClient` closes it after 60 s with no call and reopens on the next one.
 - **MCP forwards**: `McpSessionPool` closes a session kept for its forwards once no forward has had a client for 30 min (`SshClientManager.forwardsIdleMs`).
-- **MCP autostart**: `McpServerService.resume` (app open, fresh start only) starts the server only if Tailscale is on and `McpPrefs.autoStart` is set. The owner's Start sets it; the owner's Stop, the idle timeout, and screen-off clear it.
+- **MCP autostart**: `McpServerService.resume` (app open, fresh start only) starts the server only if Tailscale is on and `McpPrefs.autoStart` is set. The owner's Start sets it; the owner's Stop, the idle timeout, and screen-off clear it. Start-on-boot is a different flag; see below.
 - **Tunnel status poll**: an Up tunnel is polled every 60 s, or every 5 s while Settings is open (`Tunnel.watchClosely`).
 - **Jobs**: the worker period is the shortest job interval (minimum 15 min), with 5 min slack on "due".
 - **Native terminal memory**: `TerminalBridge.close()` stops its threads, drops buffered output, and frees the libvterm terminal. It runs on host close/replace and when `LiveTerminalActivity` is destroyed. The vendored `TerminalEmulator` gained `close()`, and `TerminalNative` calls after close return a neutral value instead of throwing, so a late UI call cannot crash.
 - **SFTP partial downloads** in `cacheDir/sftp-partial` older than 7 days are deleted at app start (`SftpController.prunePartials`). `SftpController.close()` runs on host close.
 
 Known gap: an SSH connect routed through a tunnel calls `Tunnel.start()`, which persists the tunnel as enabled (jobs, plugin, and MCP connects included). Left as is on purpose for now.
+
+## Start on boot
+
+`BootReceiver` (`app/src/main/java/com/secrm/service/BootReceiver.kt`) starts the MCP foreground service after the phone boots and after an APK update. It is not direct-boot aware and does not listen for `LOCKED_BOOT_COMPLETED`: the encrypted store needs the first unlock, and `BOOT_COMPLETED` is delivered only after that. The manifest receiver is `android:enabled="false"` until the owner turns the setting on (`BootReceiver.setComponentEnabled`, also synced from `SecureRemoteApp.onCreate`). Leaving it disabled means a reboot does not start the process, and therefore does not resume Tailscale, for owners who did not opt in.
+
+Actions: `android.intent.action.BOOT_COMPLETED`, `android.intent.action.QUICKBOOT_POWERON` (Samsung), `com.htc.intent.action.QUICKBOOT_POWERON`, and `android.intent.action.MY_PACKAGE_REPLACED` (covers an APK update, which does not come back via `START_STICKY`). `BootStart.handles` ignores anything else. The receiver is exported so the vendor quick-boot broadcasts can reach it; `BOOT_COMPLETED` and `MY_PACKAGE_REPLACED` are protected. A quick-boot broadcast is not, but the handler still starts the server only when start-on-boot is on and Tailscale is turned on.
+
+`McpServerService.startFromBoot` launches only when `McpPrefs.startOnBoot` is on, `Tunnel.enabled` is on for Tailscale, and the server is not already running. It does not read or write `autoStart`. The service is the same `specialUse` foreground service (`mcp_server`) as a manual start, including the Android 14 type declared on `McpServerService`. A refused `startForegroundService` (`ForegroundServiceStartNotAllowedException`, a missing notification permission) is logged in `startFromBoot` and does not escape the receiver. If the service is created and `startForeground` is then refused, `onStartCommand` logs and `stopSelf`s instead of crash-looping.
+
+Settings (`ServerControlScreen`, "Start MCP on boot") persists `McpPrefs.startOnBoot`. Turning it on requests `POST_NOTIFICATIONS` on Android 13+ when it is missing, then `ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` (the battery-settings list if that dialog is missing). The row shows whether notifications are allowed and whether the app is battery-unrestricted. The manifest permissions are `RECEIVE_BOOT_COMPLETED` and `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`. `POST_NOTIFICATIONS` was already declared.
+
+Idle timeout (default 30 min), screen-off, and the owner's Stop still clear `autoStart` and stop the server. They do not clear `startOnBoot`. A boot-started server may go idle and stop; the next boot or the next app update starts it again. Opening the app does not, until the owner taps Start, because app-open resume still follows `autoStart`.
+
+Key files: `BootReceiver.kt`, `McpPrefs.kt`, `McpServerService.kt` (`startFromBoot`), `ServerControlScreen.kt`, `AndroidManifest.xml`. Unit tests: `app/src/test/.../McpPrefsTest.kt` (stop / idle / screen-off leave `startOnBoot`) and `BootStartTest.kt` (action filter, launch check, manifest).
+
+Manual check on a Samsung SM-S918W (Galaxy S23 Ultra), Tailscale already turned on in the app:
+
+1. Install, open Settings → MCP server, turn on **Start MCP on boot**. Accept the notification prompt and the battery dialog. The row should read `Notifications: allowed` and `Battery: unrestricted`. On One UI also set Secure Remote Manager to Unrestricted under Settings → Battery → Background usage limits, and remove it from Sleeping apps if it lands there. The standard exemption does not cover that list.
+2. Reboot, unlock, and do not open the app. `adb logcat -s BootReceiver McpServerService` should show `Starting MCP server from boot`. The MCP notification appears.
+3. Confirm the port without opening the app: `adb forward tcp:7823 tcp:7823` then `curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:7823/mcp`. **405** means the server is up (`GET /mcp` is method-not-allowed). Connection refused means it is not.
+4. Shell broadcast, after the toggle has enabled the receiver: `adb shell am broadcast -a android.intent.action.BOOT_COMPLETED -p com.secrm` and `adb shell am broadcast -a android.intent.action.BOOT_COMPLETED -n com.secrm/.service.BootReceiver`. The same `-n` form with `android.intent.action.QUICKBOOT_POWERON` and `com.htc.intent.action.QUICKBOOT_POWERON`. On Android 12+ a shell broadcast often does not get the boot exemption, so logcat may say `Boot start refused` / `Start refused` instead of bringing the server up. That is a refused start, not a crash. A real reboot is the check that matters.
+5. APK update: with the toggle still on, `adb install -r` the new APK. `MY_PACKAGE_REPLACED` starts the server again without opening the app. Repeat the curl check.
+6. Turn idle timeout to 15 min, or turn on stop-when-the-screen-turns-off, and let the server stop. The boot toggle stays on. Reboot, unlock, and confirm the server is back.
+7. Turn **Start MCP on boot** off, reboot, unlock, and confirm the server does not start and logcat has no `Starting MCP server from boot`.
 
 ## CI
 
@@ -213,7 +239,7 @@ Squash-merge subjects, newest first. Do not treat this as a changelog.
 - Commits and PR titles are short, plain, and accurate, like the squash subjects above. No conventional-commit prefix.
 - Kotlin official style (`gradle.properties`). New UI goes under `app/src/main/java/com/secrm/ui/<area>/`.
 - New MCP tools: add a `ToolSpec` + handler in `SshTools.register`, route through `onConnection` so the exec/read flag and redaction apply, and cover them in `core/ssh-tools/src/test`.
-- Unit tests: `core/*/src/test`. JVM tests cover OAuth, auth, the HTTP server, protocol mapping, SSH/SFTP against Apache SSHD, routes, and redact. `gradle testDebugUnitTest`.
+- Unit tests: `core/*/src/test`, plus `app/src/test` for MCP prefs and the boot-start action filter. JVM tests cover OAuth, auth, the HTTP server, protocol mapping, SSH/SFTP against Apache SSHD, routes, and redact. `gradle testDebugUnitTest`.
 - Instrumented tests: `core/security/src/androidTest` (`EncryptedConfigStore`, needs Android Keystore) and `core/terminal/src/androidTest` (`TerminalThroughput`). They are not part of the unit-test step.
 - `core:gonet` changes need `go test` in `core/gonet/go`. Do not add a second Go runtime.
 - `.cxx/` is gitignored native build output. So are `*.keystore`, `*.jks`, and `signing.jks`.

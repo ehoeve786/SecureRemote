@@ -3,6 +3,7 @@ package com.secrm
 import android.app.Application
 import android.net.ConnectivityManager
 import android.net.Network
+import android.util.Log
 import com.secrm.core.domain.CallDispatcher
 import com.secrm.core.domain.Session
 import com.secrm.core.domain.ToolResult
@@ -26,6 +27,7 @@ import com.secrm.data.JobStore
 import com.secrm.data.McpPrefs
 import com.secrm.service.JobScheduling
 import com.secrm.data.SnippetStore
+import com.secrm.service.BootReceiver
 import com.secrm.service.McpServerService
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -67,6 +69,9 @@ class SecureRemoteApp : Application() {
         config = EncryptedConfigStore(this)
         ui = com.secrm.data.UiPrefs(this)
         mcp = McpPrefs(this)
+        // Disabled in the manifest until the owner opts in, so boot does not start this process otherwise.
+        runCatching { BootReceiver.setComponentEnabled(this, mcp.startOnBoot) }
+            .onFailure { Log.w(TAG, "Boot receiver not updated: ${it.message}") }
         agents = AgentTokens(config)
         snippets = SnippetStore(config)
         jobs = JobStore(config)
@@ -137,6 +142,7 @@ class SecureRemoteApp : Application() {
     })
 
     private companion object {
+        const val TAG = "SecureRemoteApp"
         val SECRET_ARGS = setOf("command", "password", "secret", "token", "passphrase")
     }
 }

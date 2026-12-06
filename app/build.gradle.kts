@@ -72,5 +72,7 @@ dependencies {
     implementation(project(":core:server-mcp"))
     implementation(project(":core:server-http"))
     implementation(project(":core:mcp"))
+
+    testImplementation("junit:junit:4.13.2")
 }
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }

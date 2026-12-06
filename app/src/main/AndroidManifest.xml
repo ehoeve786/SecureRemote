@@ -5,6 +5,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- System dialog that asks to leave the MCP server unrestricted. Checking status does not need it. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <!-- Lets a plugin command show its live terminal over other apps. Optional: without it, the notification opens it. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
@@ -59,6 +62,23 @@
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="plugin_command" />
         </service>
+        <!--
+            After the first unlock only: no LOCKED_BOOT_COMPLETED, and not direct-boot aware, because the
+            encrypted store is unavailable before unlock. Disabled until the owner turns on start-on-boot.
+            QUICKBOOT_POWERON is the Samsung/HTC fast-boot broadcast; BOOT_COMPLETED still follows on a normal boot.
+        -->
+        <receiver
+            android:name=".service.BootReceiver"
+            android:exported="true"
+            android:enabled="false"
+            android:directBootAware="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
         <service
             android:name=".service.McpServerService"
             android:exported="false"
