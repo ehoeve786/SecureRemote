@@ -60,7 +60,11 @@ fun hostKeyFingerprint(hostKey: String): String =
     "SHA256:" + java.util.Base64.getEncoder().withoutPadding()
         .encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest(java.util.Base64.getDecoder().decode(hostKey)))
 
-class SshClientManager {
+/**
+ * [watch] starts the dead-link poll with each session, for a client whose [state] a screen shows. Clients that
+ * check [activeSession] themselves (MCP, jobs, the plugin) pass false and save the 5 s wake-ups.
+ */
+class SshClientManager(watch: Boolean = true) {
     init {
         JSch.setLogger(object : Logger {
             override fun isEnabled(level: Int) = level >= Logger.INFO
@@ -475,7 +479,7 @@ class SshClientManager {
     }
 
     @Volatile private var watchdog: Job? = null
-    @Volatile private var watching = true
+    @Volatile private var watching = watch
 
     /**
      * Turns the dead-link poll off (while the app is in the background, where nobody sees the state) or back on.

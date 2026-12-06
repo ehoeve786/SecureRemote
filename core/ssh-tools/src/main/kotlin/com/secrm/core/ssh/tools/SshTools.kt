@@ -62,7 +62,8 @@ object SshTools {
     ): McpSessionPool {
         val pool = McpSessionPool(CoroutineScope(Dispatchers.IO + SupervisorJob()), saved) {
             // A separate client, so this neither replaces nor drops the app's live session.
-            SshClientManager().apply { proxy = ssh.proxy }
+            // No dead-link poll: the pool checks the session on each use and when it reaps.
+            SshClientManager(watch = false).apply { proxy = ssh.proxy }
         }
 
         dispatcher.register(

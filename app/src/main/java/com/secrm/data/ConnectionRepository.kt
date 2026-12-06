@@ -10,6 +10,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -34,8 +35,9 @@ class ConnectionRepository(
     /** Throws if the stored list is unreadable. Writes use this, so they never replace it with a partial list. */
     private fun readStrict(): List<SavedConnection> {
         val raw = config.sshConnectionsJson.orEmpty()
-        if (raw.isNotBlank()) return json.decodeFromString(
-            JsonArray(json.parseToJsonElement(raw).jsonArray.map(::fromBitwarden)).toString()
+        // Parsed once: the mapped tree is decoded as it is, not printed and parsed again.
+        if (raw.isNotBlank()) return json.decodeFromJsonElement<List<SavedConnection>>(
+            JsonArray(json.parseToJsonElement(raw).jsonArray.map(::fromBitwarden))
         )
         val host = config.sshHost.orEmpty()
         if (host.isBlank()) return emptyList()

@@ -40,8 +40,10 @@ class McpAuditLog(context: Context) {
     }
     suspend fun tail(limit: Int = 200): List<AuditEntry> = withContext(Dispatchers.IO) {
         lock.withLock {
-            (rotated.takeIf { it.exists() }?.readLines().orEmpty() + file.takeIf { it.exists() }?.readLines().orEmpty())
-                .takeLast(limit).mapNotNull { runCatching { json.decodeFromString<AuditEntry>(it) }.getOrNull() }
+            val current = file.takeIf { it.exists() }?.readLines().orEmpty()
+            // The previous file is read only when the current one cannot fill the tail by itself.
+            val lines = if (current.size >= limit) current else rotated.takeIf { it.exists() }?.readLines().orEmpty() + current
+            lines.takeLast(limit).mapNotNull { runCatching { json.decodeFromString<AuditEntry>(it) }.getOrNull() }
         }
     }
 

@@ -57,7 +57,7 @@ class McpHttpServer(
                         originHeader = call.request.headers[HttpHeaders.Origin],
                         authorization = call.request.headers[HttpHeaders.Authorization]
                     )
-                    when (decision) {
+                    val client = when (decision) {
                         is McpAuth.Decision.Deny -> {
                             if (decision.status == 401) {
                                 // Points claude.ai and Grok at the OAuth metadata (RFC 9728).
@@ -72,7 +72,7 @@ class McpHttpServer(
                             )
                             return@post
                         }
-                        is McpAuth.Decision.Allow -> Unit
+                        is McpAuth.Decision.Allow -> decision.client ?: "mcp"
                     }
 
                     // Streamed with a cap, so chunked bodies are bounded too (Content-Length alone is not).
@@ -90,7 +90,6 @@ class McpHttpServer(
                     val who = java.security.MessageDigest.getInstance("SHA-256")
                         .digest(call.request.headers[HttpHeaders.Authorization].orEmpty().toByteArray())
                         .take(6).joinToString("") { "%02x".format(it) }
-                    val client = auth.clientLabel(call.request.headers[HttpHeaders.Authorization]) ?: "mcp"
                     val session = Session(id = "mcp-$who", clientLabel = client)
                     val response = McpProtocol.handle(body, session, dispatcher)
 
