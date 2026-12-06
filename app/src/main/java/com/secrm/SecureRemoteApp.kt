@@ -51,8 +51,11 @@ class SecureRemoteApp : Application() {
     /** The connected hosts, each with its own shell and file browser. */
     val sessions by lazy { HostSessions(this) }
 
-    /** A new SSH client that goes through the private network when a connection asks for it. */
-    fun newClient(): SshClientManager = SshClientManager().apply {
+    /**
+     * A new SSH client that goes through the private network when a connection asks for it. [watch] is for a
+     * client a screen shows; one-shot clients (jobs, the plugin, key scans) pass false and skip the dead-link poll.
+     */
+    fun newClient(watch: Boolean = true): SshClientManager = SshClientManager(watch).apply {
         // A connection routed through a private network starts it if needed and waits (up to 30 s) for it.
         proxy = { via ->
             val (t, name) = if (via == "wireguard") wireguard to "WireGuard" else tailscale to "Tailscale"
@@ -78,9 +81,12 @@ class SecureRemoteApp : Application() {
         JobScheduling.sync(this, jobs.list())
         // Off the main thread: a partial download left for 7 days is not coming back.
         Thread { runCatching { com.secrm.ui.sftp.SftpController.prunePartials(cacheDir) } }.start()
-        // Bitwarden was removed: drop its stored login and wrapped key.
-        listOf("bw.server", "bw.client_id", "bw.client_secret", "bw.user_key", "bw.device").forEach { config.remove(it) }
-        runCatching { java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry("secrm_bitwarden") }
+        // Bitwarden was removed: drop its stored login and wrapped key. Once, not at every process start.
+        if (config.get(BITWARDEN_REMOVED) != "1") {
+            listOf("bw.server", "bw.client_id", "bw.client_secret", "bw.user_key", "bw.device").forEach { config.remove(it) }
+            runCatching { java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry("secrm_bitwarden") }
+            config.put(BITWARDEN_REMOVED, "1")
+        }
         val scope = MainScope()
         tailscale = TailscaleTunnel(this, scope, targetPort = 7824).apply { resume() }
         wireguard = WireGuardTunnel(this, scope, { config.get("wg.config") },
@@ -105,7 +111,7 @@ class SecureRemoteApp : Application() {
             }
         })
         mcpSessions = SshTools.register(
-            dispatcher, connections, newClient(),
+            dispatcher, connections, newClient(watch = false),
             commands = { snippets.list().map { NamedCommand(it.name, it.command) } },
             // Public Download, so files fetched over MCP can be shared or attached from the phone.
             downloadDir = { java.io.File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), "SecureRemote") },
@@ -143,6 +149,7 @@ class SecureRemoteApp : Application() {
 
     private companion object {
         const val TAG = "SecureRemoteApp"
+        const val BITWARDEN_REMOVED = "bw.removed"
         val SECRET_ARGS = setOf("command", "password", "secret", "token", "passphrase")
     }
 }

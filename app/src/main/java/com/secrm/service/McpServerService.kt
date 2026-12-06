@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
 import android.os.IBinder
+import androidx.compose.runtime.snapshotFlow
 import androidx.core.app.NotificationCompat
 import com.secrm.R
 import com.secrm.SecureRemoteApp
@@ -22,10 +23,18 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+
+/** When the idle timeout is due. */
+internal object IdleWatch {
+    /** Milliseconds until a server last used at [lastActivity] has been idle [idleMinutes]; null when the timeout is off (0). */
+    fun leftMs(idleMinutes: Int, lastActivity: Long, now: Long): Long? =
+        if (idleMinutes <= 0) null else idleMinutes * 60_000L - (now - lastActivity)
+}
 
 class McpServerService : Service() {
     companion object {
@@ -80,7 +89,6 @@ class McpServerService : Service() {
         }
 
         private val lastActivity = AtomicLong(System.currentTimeMillis())
-        private const val IDLE_CHECK_MS = 60_000L
 
         /** Called on every tool call; the idle timer counts from the latest one. */
         fun noteActivity() = lastActivity.set(System.currentTimeMillis())
@@ -146,7 +154,6 @@ class McpServerService : Service() {
                 else -> null
             }
         }
-        val remote: (String) -> Boolean = { identify(it) != null }
         val started = McpHttpServer(
             dispatcher = app.dispatcher,
             // Only this node's own public name: the tailnet suffix would admit any other node on it.
@@ -157,8 +164,8 @@ class McpServerService : Service() {
                 remoteAllowedHosts = {
                     (app.tailscale.state.value as? com.secrm.core.tunnel.Tunnel.State.Up)?.name?.let { setOf(it.lowercase()) }.orEmpty()
                 },
+                // Names every bearer it accepts, so it is the only remote check: one lookup per request.
                 clientOf = identify,
-                remoteToken = remote,
             ),
             oauth = app.oauth
         )
@@ -179,16 +186,23 @@ class McpServerService : Service() {
         screenReceiverOn = true
     }
 
+    /**
+     * Sleeps until the idle deadline instead of checking each minute, and not at all when the timeout is off.
+     * A tool call moves the deadline, so each wake-up works it out again; a changed setting restarts the wait.
+     */
     private fun startIdleWatch() {
         idleJob?.cancel()
+        val prefs = (application as SecureRemoteApp).mcp
         idleJob = scope.launch {
-            while (true) {
-                delay(IDLE_CHECK_MS)
-                val idle = (application as SecureRemoteApp).mcp.idleMinutes
-                if (idle > 0 && System.currentTimeMillis() - lastActivity.get() > idle * 60_000L) {
-                    Log.i(TAG, "MCP server idle for $idle min; stopping")
-                    stopAndQuit()
-                    return@launch
+            snapshotFlow { prefs.idleMinutes }.collectLatest { idle ->
+                while (true) {
+                    val left = IdleWatch.leftMs(idle, lastActivity.get(), System.currentTimeMillis()) ?: return@collectLatest
+                    if (left <= 0) {
+                        Log.i(TAG, "MCP server idle for $idle min; stopping")
+                        stopAndQuit()
+                        return@collectLatest
+                    }
+                    delay(left)
                 }
             }
         }

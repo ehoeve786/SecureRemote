@@ -31,7 +31,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -46,10 +48,10 @@ import kotlinx.coroutines.launch
 @Composable
 fun ServerControlScreen(app: SecureRemoteApp, onBack: (() -> Unit)? = null, onOpenAudit: () -> Unit = {}, onOpenJobs: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
-    // Tunnel states refresh every few seconds only while this screen is open.
-    DisposableEffect(Unit) {
+    // Tunnel states refresh every few seconds only while this screen is open and the app is on screen.
+    LifecycleStartEffect(Unit) {
         app.tailscale.watchClosely(true); app.wireguard.watchClosely(true)
-        onDispose { app.tailscale.watchClosely(false); app.wireguard.watchClosely(false) }
+        onStopOrDispose { app.tailscale.watchClosely(false); app.wireguard.watchClosely(false) }
     }
 
     Scaffold(
@@ -354,8 +356,12 @@ private fun McpSection(app: SecureRemoteApp, onOpenAudit: () -> Unit) {
             var pairing by remember { mutableStateOf<String?>(null) }
             // Which apps hold a live connection, named from the redirect URI each one paired with ("Claude", "Grok").
             var connected by remember { mutableStateOf(app.oauth.connectedClients()) }
-            LaunchedEffect(pairing) {
-                while (true) { connected = app.oauth.connectedClients(); delay(2_000) }
+            // Only while the app is on screen: left open in the background, this would poll for nobody.
+            val owner = LocalLifecycleOwner.current
+            LaunchedEffect(pairing, owner) {
+                owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    while (true) { connected = app.oauth.connectedClients(); delay(2_000) }
+                }
             }
             Spacer(Modifier.height(Space.md))
             Text(

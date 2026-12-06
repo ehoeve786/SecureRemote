@@ -44,7 +44,7 @@ class JobWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
         val conn: SavedConnection = app.connections.find(job.connection)
             ?: return false to "Connection '${job.connection}' no longer exists"
         val auth = authFor(app, conn) ?: return false to "Credentials are missing for ${conn.name}"
-        val client = app.newClient()
+        val client = app.newClient(watch = false)
         return try {
             if (!client.connectSaved(conn, auth, app.connections, allowRediscover = false)) {
                 return false to "Could not connect to ${conn.host}"

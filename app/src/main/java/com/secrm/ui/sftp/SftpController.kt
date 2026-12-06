@@ -46,6 +46,18 @@ data class SftpUiState(
     val selected: Set<String> = emptySet(),
 )
 
+/** Lets a progress update through at most once per [intervalNs], and always the last one. */
+internal class ProgressGate(private val intervalNs: Long = 100_000_000L) {
+    @Volatile private var passedAt: Long? = null
+
+    fun pass(nowNs: Long, last: Boolean): Boolean {
+        val before = passedAt
+        if (!last && before != null && nowNs - before < intervalNs) return false
+        passedAt = nowNs
+        return true
+    }
+}
+
 /** A one-off message for the snackbar, with an optional retry. */
 data class SftpMessage(val text: String, val retry: (() -> Unit)? = null)
 
@@ -373,7 +385,14 @@ class SftpController(
         }
     }
 
-    private fun progress(done: Long) = _state.update { s -> s.copy(transfer = s.transfer?.copy(done = done)) }
+    private val progressGate = ProgressGate()
+
+    /** Called for every SFTP packet; the screen is told about ten times a second, and always of the last byte. */
+    private fun progress(done: Long) {
+        val total = _state.value.transfer?.total ?: 0L
+        if (!progressGate.pass(System.nanoTime(), last = total > 0 && done >= total)) return
+        _state.update { s -> s.copy(transfer = s.transfer?.copy(done = done)) }
+    }
 
     /** Queues a transfer behind any already running. Cancel stops the running one and drops the rest. */
     private fun transfer(first: Transfer?, block: suspend ((Long) -> Unit) -> Unit) {

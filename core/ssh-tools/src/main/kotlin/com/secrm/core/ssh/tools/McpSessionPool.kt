@@ -100,7 +100,7 @@ class McpSessionPool(
     /**
      * Caller holds [lock]. A session with port forwards open is kept: closing it would close the forwards.
      * It is still closed once the owner turns off MCP read access (which forwards need) or deletes the connection,
-     * or once no forward has had a client for [forwardIdleMs].
+     * once no forward has had a client for [forwardIdleMs], or once the session has died.
      */
     private fun scheduleReap(e: Entry) {
         e.reaper?.cancel()
@@ -109,7 +109,9 @@ class McpSessionPool(
             lock.withLock {
                 if (e.users != 0 || entries[e.conn.name] !== e) return@withLock
                 val forwardsIdle = e.client.forwardsIdleMs()
-                if (forwardsIdle == null || forwardsIdle > forwardIdleMs || saved.find(e.conn.name)?.allowMcpRead != true) evict(e)
+                // A dead session is closed here too, with its forward listeners: pool clients run no dead-link poll.
+                if (e.client.activeSession() == null || forwardsIdle == null || forwardsIdle > forwardIdleMs ||
+                    saved.find(e.conn.name)?.allowMcpRead != true) evict(e)
                 else scheduleReap(e)
             }
         }

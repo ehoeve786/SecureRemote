@@ -11,7 +11,7 @@ class McpAuthTest {
         auth.check(port, host, origin, authorization)
 
     private fun McpAuth.Decision.code() = when (this) {
-        McpAuth.Decision.Allow -> 200
+        is McpAuth.Decision.Allow -> 200
         is McpAuth.Decision.Deny -> status
     }
 
@@ -46,6 +46,23 @@ class McpAuthTest {
         assertEquals(403, check(7824, "box.ts.net", origin = "https://evil.com", authorization = "Bearer remote-token").code())
         assertEquals(200, check(7824, "box.ts.net", origin = "https://app.box.ts.net", authorization = "Bearer remote-token").code())
         assertEquals(403, check(7824, "box.ts.net", origin = "null", authorization = "Bearer remote-token").code())
+    }
+
+    @Test fun namedBearerIsAcceptedWithItsNameFromOneLookup() {
+        var lookups = 0
+        val named = McpAuth(7823, 7824, "local-token", { setOf("box.ts.net") },
+            clientOf = { lookups++; if (it == "agent-token") "Build agent" else null })
+        assertEquals(McpAuth.Decision.Allow("Build agent"), named.check(7824, "box.ts.net", null, "Bearer agent-token"))
+        assertEquals(1, lookups)
+        assertEquals(401, named.check(7824, "box.ts.net", null, "Bearer wrong").code())
+        assertEquals(2, lookups)
+        // The local port has its own token and no name.
+        assertEquals(McpAuth.Decision.Allow(), named.check(7823, "127.0.0.1", null, "Bearer local-token"))
+        assertEquals(2, lookups)
+    }
+
+    @Test fun unnamedRemoteBearerIsAcceptedWithoutAName() {
+        assertEquals(McpAuth.Decision.Allow(), check(7824, "box.ts.net", authorization = "Bearer remote-token"))
     }
 
     @Test fun unknownPortIsForbidden() {

@@ -95,7 +95,7 @@ class RunCommandService : Service() {
         val app = application as SecureRemoteApp
         val conn = app.connections.find(s.connection) ?: return failure("No saved connection named ${s.connection}")
         // A separate client, so this doesn't replace or drop the app's live session.
-        val ssh = app.newClient()
+        val ssh = app.newClient(watch = false)
         var secrets: List<String> = emptyList()
         return try {
             // Same rule as MCP: a host's key is trusted only after the owner has connected to it in the app.
