@@ -1,6 +1,6 @@
 # HANDOFF.md
 
-Handoff notes for the next agent or model working on SecureRemote (Claude, Grok, Codex or anyone else). It should be enough to pick up cold. Read `AGENTS.md` first: it is the detailed map of the tree, the security rules, and CI. This file covers what was done, where things stand, the ordered to-do list, open decisions, and how to build and release. **Last updated: 2026-12-07 16:20 Z** (base `main` `4a0df03`).
+Handoff notes for the next agent or model working on SecureRemote (Claude, Grok, Codex or anyone else). It should be enough to pick up cold. Read `AGENTS.md` first: it is the detailed map of the tree, the security rules, and CI. This file covers what was done, where things stand, the ordered to-do list, open decisions, and how to build and release. **Last updated: 2026-12-07 16:25 Z** (base `main` `4a0df03`).
 
 **Keep this file and `AGENTS.md` current after every piece of work**, in the same change. That is a standing instruction from the owner.
 
@@ -17,7 +17,7 @@ Timestamps are UTC. Exact ones come from GitHub (PR merge times, commit dates). 
 | 2026-12-06 14:55 Z | `fc338ae` | Optional **Start MCP on boot** (`BootReceiver`, `McpPrefs.startOnBoot`, default off). It is independent of app-open resume (`autoStart`). See "Start on boot" in `AGENTS.md`. |
 | 2026-12-06 21:59 Z | #93 `b12c493` | Settings polls stop with the activity (`LifecycleStartEffect`). Non-UI SSH clients (MCP pool, jobs, plugin, key scan) skip the dead-link poll (`watch = false`). The MCP idle watch sleeps until its deadline. MCP auth runs `identify` once per request. Fewer saved-host parses, SFTP progress gated to about 10 updates a second, and a cheaper audit tail. |
 | 2026-12-07 14:48 Z | #94 `96cf470` | CI builds are named `1.0.<run>-<short sha>` (`versionName`) and Settings → About shows it, so the build on a phone can be identified. `versionCode` stays the run number. Local builds are `1.0.0-dev`. |
-| 2026-12-07 ≈15:15 Z | — | Owner reported installing the APK they were sent, `1.0.460-4d2d7fa` (versionCode 460, contains #93 and #94). Not yet read back from the device (TODO 2). |
+| 2026-12-07 ≈16:15 Z | — | Installed build confirmed on the phone: `1.0.462-228e175` (versionCode 462). Same app code as #94; the commits after #94 are docs-only. |
 
 What #92 changed. The review behind it was sent ≈2026-12-04 16:25 Z; PR opened 2026-12-04 17:25 Z.
 
@@ -32,7 +32,7 @@ What #92 changed. The review behind it was sent ≈2026-12-04 16:25 Z; PR opened
 ### Current state
 
 - `main` CI is green (build, instrumented, publish) through run 468 (`4a0df03`).
-- **On the phone:** the owner wrote "Installed" in the working session ≈2026-12-07 15:15 Z, right after being sent `1.0.460-4d2d7fa`. The version on the device has not been read back. To confirm: Settings → About on the phone shows `versionName`; it should read `1.0.<run>-<sha>` with run ≥ 459 (or `adb shell dumpsys package com.secrm | grep versionName`).
+- **On the phone:** `1.0.462-228e175` (versionCode 462), confirmed on the device ≈2026-12-07 16:15 Z (Dispatcher readback, and `cmd package list packages --show-versioncode com.secrm` → 462). Code is the same as #94. To check again: Settings → About shows `versionName`, or `adb shell cmd package list packages --show-versioncode com.secrm` gives the versionCode (= CI run number).
 - **Latest APK** at `https://github.com/ehoeve786/SecureRemote/releases/download/latest/SecureRemote.apk` is from the newest `main` build. Builds 459 onward have the same app code (`96cf470`, #94); later commits change only `HANDOFF.md` and `AGENTS.md`. So any build ≥ 459 is current, and reinstalling a later one changes nothing.
 - **Version scheme (#94):** `versionName` = `1.0.<GITHUB_RUN_NUMBER>-<first 7 of GITHUB_SHA>`, `versionCode` = `GITHUB_RUN_NUMBER` (always increases, so a new build installs over an old one). Local builds are `1.0.0-dev` / 1. A build on the phone maps to a commit through its sha.
 - No open PRs, no open issues.
@@ -73,9 +73,7 @@ The C3X is a saved host whose sshd uses `ClientAliveInterval 10`, so its session
 1. **On-device check of the MCP idle timeout (#93)** — *pending, owner action* (raised 2026-12-06 21:59 Z).
    Start the MCP server, then change Settings → MCP server → idle timeout while it runs (for example from 30 to 15 min, with no tool calls).
    *Done when:* the server stops about 15 min after the last tool call (notification gone, `GET /mcp` on 7823 refused); setting 0 keeps it running; a tool call pushes the stop back. If it does not re-arm, look at `McpServerService.startIdleWatch` (`snapshotFlow { prefs.idleMinutes }`).
-2. **Confirm the installed build** — *pending, owner action.*
-   *Done when:* Settings → About reads `1.0.<run>-<sha>` with run ≥ 459, and that line is recorded under Current state.
-3. **Other on-phone checks for #92 and #93** (not covered by CI; raised 2026-12-04 17:33 Z and 2026-12-06 21:59 Z). *Done when each holds:*
+2. **Other on-phone checks for #92 and #93** (not covered by CI; raised 2026-12-04 17:33 Z and 2026-12-06 21:59 Z). *Done when each holds:*
    - The C3X stays connected for 10 min with keepalive 5 s.
    - A host left in the background over 10 min is closed; one with a port forward is kept.
    - Files reconnects after more than 60 s idle.
@@ -83,19 +81,19 @@ The C3X is a saved host whose sshd uses `ClientAliveInterval 10`, so its session
    - Settings tunnel state updates within about 5 s while Settings is open, and the 5 s poll stops when the app leaves the screen.
    - Closing the live plugin terminal does not crash.
    - The start-on-boot steps in `AGENTS.md` pass.
-4. **Investigate the connector 502s** (raised ≈2026-12-07 14:46 Z, Dispatcher). Reproduce with `curl -X POST https://<node>/mcp` with and without the server running; check whether the client needs streamable-HTTP `GET`/SSE. Key files: `core/server-http/McpHttpServer.kt`, `app/.../service/McpServerService.kt`.
+3. **Investigate the connector 502s** (raised ≈2026-12-07 14:46 Z, Dispatcher). Reproduce with `curl -X POST https://<node>/mcp` with and without the server running; check whether the client needs streamable-HTTP `GET`/SSE. Key files: `core/server-http/McpHttpServer.kt`, `app/.../service/McpServerService.kt`.
    *Done when:* the cause is named with evidence (audit log, logcat or curl), and either fixed in a PR with a test, or written up here as a client-side limit. Auth is not loosened.
-5. **README rewrite** (noted 2026-12-01 17:09 Z in #91). It still calls `core:tunnel` a mock and omits several modules.
+4. **README rewrite** (noted 2026-12-01 17:09 Z in #91). It still calls `core:tunnel` a mock and omits several modules.
    *Done when:* the README matches `AGENTS.md` (modules, stack, MCP surface) and points to `AGENTS.md` for detail.
-6. **Battery review item 4: tunnels turned on by non-owner connects** (found ≈2026-12-04 16:25 Z; **deferred by the owner**, do not start without asking). In `SecureRemoteApp.newClient`, `proxy = { t.start() ... }` persists the tunnel as enabled. Proposed: an `ensureRunning()` that does not persist, used by job/plugin/MCP connects, and stop a tunnel nobody enabled once its last user is gone.
+5. **Battery review item 4: tunnels turned on by non-owner connects** (found ≈2026-12-04 16:25 Z; **deferred by the owner**, do not start without asking). In `SecureRemoteApp.newClient`, `proxy = { t.start() ... }` persists the tunnel as enabled. Proposed: an `ensureRunning()` that does not persist, used by job/plugin/MCP connects, and stop a tunnel nobody enabled once its last user is gone.
    *Done when:* a job or MCP connect through a tunnel the owner left off brings it up only for that connect, and Settings still shows it off afterwards.
 
-Done: #94 version scheme (merged 2026-12-07 14:48 Z).
+Done: #94 version scheme (merged 2026-12-07 14:48 Z); installed build confirmed on the phone (2026-12-07 ≈16:15 Z).
 
 ### Open questions and decisions waiting on the owner
 
-- Item 6 above: go ahead with the tunnel change, or keep deferring?
-- Item 4 above: if the connector needs streamable HTTP (`GET` + SSE), should the server add it? That is a protocol change beyond `2024-11-05`.
+- Item 5 above: go ahead with the tunnel change, or keep deferring?
+- Item 3 above: if the connector needs streamable HTTP (`GET` + SSE), should the server add it? That is a protocol change beyond `2024-11-05`.
 - Should the latest-release APK keep being replaced by docs-only commits on `main`? Today every push to `main` republishes, which bumps the version without app changes. A paths filter on the workflow would stop that.
 
 ### Build and test
