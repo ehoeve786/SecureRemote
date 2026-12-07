@@ -1,6 +1,6 @@
 # HANDOFF.md
 
-Handoff notes for the next agent or model working on SecureRemote, whatever the provider. Read `AGENTS.md` first: it is the detailed map of the tree, the security rules, and CI. This file covers what was done, where things stand, and what is left. **Last updated: 2026-12-07 15:16 Z** (base `main` `228e175`).
+Handoff notes for the next agent or model working on SecureRemote, whatever the provider. Read `AGENTS.md` first: it is the detailed map of the tree, the security rules, and CI. This file covers what was done, where things stand, and what is left. **Last updated: 2026-12-07 15:39 Z** (base `main` `668e1f2`).
 
 Timestamps are UTC. Exact ones come from GitHub (PR merge times, commit dates). "≈" marks an approximate one, and "(Dispatcher)" marks one relayed from the Dispatcher session and not checked here.
 
@@ -29,11 +29,12 @@ What #92 changed. The review behind it was sent ≈2026-12-04 16:25 Z; PR opened
 
 ### Current state
 
-- `main` CI is green (build, instrumented, publish) through run 462 (`228e175`).
+- `main` CI is green (build, instrumented, publish) through run 464 (`668e1f2`).
 - **On the phone:** `1.0.460-4d2d7fa`, installed by the owner ≈2026-12-07 15:15 Z. Read it in Settings → About.
-- **Latest APK** at `https://github.com/ehoeve786/SecureRemote/releases/download/latest/SecureRemote.apk` is `1.0.462-228e175`, uploaded 2026-12-07 15:10 Z. Builds 459–462 have the same app code (`96cf470`); the commits after #94 change only `HANDOFF.md` and `AGENTS.md`. So the installed build is current, and reinstalling 462 changes nothing.
+- **Latest APK** at `https://github.com/ehoeve786/SecureRemote/releases/download/latest/SecureRemote.apk` is `1.0.464-668e1f2`, uploaded 2026-12-07 15:23 Z. Builds 459–464 have the same app code (`96cf470`); the commits after #94 change only `HANDOFF.md` and `AGENTS.md`. So the installed build is current, and reinstalling changes nothing.
 - No open PRs, no open issues.
-- Remote branches: `main`, and `ccr-8084a41b-x8ln76` (one commit, `93e2f8e` "Add option to log full commands in the MCP audit log", 2026-11-17, never merged). Not reviewed here; ask the owner before merging or deleting it, since logging full commands touches the audit redaction rule in `AGENTS.md`.
+- Remote branch `claude/handoff-update` holds only handoff edits already on `main`; safe to delete.
+- Remote branches besides those: `main`, and `ccr-8084a41b-x8ln76` (one commit, `93e2f8e` "Add option to log full commands in the MCP audit log", 2026-11-17, never merged). Not reviewed here; ask the owner before merging or deleting it, since logging full commands touches the audit redaction rule in `AGENTS.md`.
 
 ### MCP contract and connection model
 
@@ -46,14 +47,9 @@ What #92 changed. The review behind it was sent ≈2026-12-04 16:25 Z; PR opened
 - Each MCP call runs on a pooled SSH session per saved host (`McpSessionPool`): it is reused across calls, closed after 60 s idle (30 min for sessions with forwards), and pinned to the saved host key. A changed host key is refused until the owner trusts the new one in the app.
 - The server runs as a foreground service (`McpServerService`). It stops after the idle timeout (default 30 min), on screen-off if the owner chose that, or on the owner's Stop. When the server is down, clients see connection errors or 502s from the Tailscale proxy (see the bugs below).
 
-### C3X connection notes
+### C3X keepalive
 
-The comma C3X (IQ.Pilot) is reached as a saved host in this app. Items marked *(reported)* came from the Dispatcher session and were not verified from this repo's history:
-
-- Keepalive **must be 5 s** for this host. The C3X sshd uses `ClientAliveInterval 10`, and sessions drop when its own probe fires. Since #92 the default is 15 s, so set the host to 5 s in the host editor (Keepalive row). *(Reported as set to 5 s; confirm in the app.)*
-- *(reported)* Log in as user `iq`. `/proc` is mounted `hidepid`, so `ps`/`ssh.list_processes` see only `iq`'s processes. There is no sudo.
-- *(reported)* Python scripts that import `cereal` need `PYTHONPATH` set to the openpilot checkout (for example `PYTHONPATH=/data/openpilot`), because a non-login exec shell does not set it.
-- `dashkitd` lives at `/data/tools/dashkitd.py` on the device and is **not in git**; putting it under version control is tracked in the CANLens HANDOFF.
+The C3X is a saved host whose sshd uses `ClientAliveInterval 10`, so its sessions drop unless the app probes first. Its keepalive **must be 5 s**. Since #92 the default is 15 s, so set the host to 5 s in the host editor (Keepalive row). *(Reported by the Dispatcher session as set to 5 s; confirm in the app.)*
 
 ### Known bugs and gotchas
 
@@ -96,10 +92,3 @@ The comma C3X (IQ.Pilot) is reached as a saved host in this app. Items marked *(
 - Debug APK: `gradle :app:assembleDebug`. The signed release is built only by CI on `main`.
 - Instrumented tests (`EncryptedConfigStoreTest`, `TerminalThroughputTest`) run in CI on an API 34 emulator.
 - Working rule: pushes, PRs, merges and deletes need the owner's confirmation in the session doing the work. Relayed approvals don't count. Keep personal details out of commits.
-
-
-## Related repos
-
-- **CANLens**: installs DashKit firmware through the comma (TCP 62402). It relies on `dashkitd` at `/data/tools/dashkitd.py` on the C3X, which is deployed and inspected over this app's SSH connection. See the CANLens HANDOFF.
-- **DashPilot** (with **dashkit-firmware**): the dash apps and the DashKit ESP32 firmware connected to the C3X by USB. See their HANDOFF files.
-- **PocketPilot**: a separate MCP server that controls the same phone. It is independent of this app's MCP server.

@@ -25,7 +25,7 @@ Update this section when a path is added, moved, or removed. There is no `gradle
 | `LICENSE` | One-line Apache-2.0 pointer, not the full license text. |
 | `README.md` | Short product blurb. Behind the tree; see the note at the top of this file. |
 | `AGENTS.md` | This file. |
-| `HANDOFF.md` | Handoff for the next agent: what was done (with PR refs), current state, C3X notes, known bugs, TODO, build steps, and pointers to related repos. SecureRemote only. Keep it current. |
+| `HANDOFF.md` | Handoff for the next agent: what was done (with PR refs), current state, C3X keepalive, known bugs, TODO, and build steps. SecureRemote only; other projects keep their own. Keep it current. |
 | `libs/.gitkeep` | Placeholder. Local AARs dropped in `libs/` are not committed. |
 | `.github/workflows/build.yml` | The only workflow. Jobs: `build` (Go tests, unit tests, signed release APK on `main` or debug otherwise), `publish` (upload `SecureRemote.apk` to the `latest` release), `instrumented` (emulator). |
 
