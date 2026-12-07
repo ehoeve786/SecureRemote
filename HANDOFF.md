@@ -1,6 +1,6 @@
 # HANDOFF.md
 
-Handoff notes for the next agent or model working on SecureRemote, whatever the provider. Read `AGENTS.md` first: it is the detailed map of the tree, the security rules, and CI. This file covers what was done, where things stand, and what is left. **Last updated: 2026-12-07 15:05 Z** (base `main` `96cf470`).
+Handoff notes for the next agent or model working on SecureRemote, whatever the provider. Read `AGENTS.md` first: it is the detailed map of the tree, the security rules, and CI. This file covers what was done, where things stand, and what is left. **Last updated: 2026-12-07 15:10 Z** (base `main` `b890a9b`).
 
 Timestamps are UTC. Exact ones come from GitHub (PR merge times, commit dates). "≈" marks an approximate one, and "(Dispatcher)" marks one relayed from the Dispatcher session and not checked here.
 
@@ -51,7 +51,7 @@ The comma C3X (IQ.Pilot) is reached as a saved host in this app. Items marked *(
 - Keepalive **must be 5 s** for this host. The C3X sshd uses `ClientAliveInterval 10`, and sessions drop when its own probe fires. Since #92 the default is 15 s, so set the host to 5 s in the host editor (Keepalive row). *(Reported as set to 5 s; confirm in the app.)*
 - *(reported)* Log in as user `iq`. `/proc` is mounted `hidepid`, so `ps`/`ssh.list_processes` see only `iq`'s processes. There is no sudo.
 - *(reported)* Python scripts that import `cereal` need `PYTHONPATH` set to the openpilot checkout (for example `PYTHONPATH=/data/openpilot`), because a non-login exec shell does not set it.
-- `dashkitd` lives at `/data/tools/dashkitd.py` on the device and is **not in git** (see the cross-project TODO).
+- `dashkitd` lives at `/data/tools/dashkitd.py` on the device and is **not in git**; putting it under version control is tracked in the CANLens HANDOFF.
 
 ### Known bugs and gotchas
 
@@ -93,57 +93,9 @@ The comma C3X (IQ.Pilot) is reached as a saved host in this app. Items marked *(
 - Instrumented tests (`EncryptedConfigStoreTest`, `TerminalThroughputTest`) run in CI on an API 34 emulator.
 - Working rule: pushes, PRs, merges and deletes need the owner's confirmation in the session doing the work. Relayed approvals don't count. Keep personal details out of commits.
 
----
 
-## Cross-project status (Dispatcher summary, 2026-12-07)
+## Related repos
 
-> Relayed verbatim from the Dispatcher session. One correction from this repo is marked **[corrected]**. Timestamps in brackets were added on 2026-12-07. SecureRemote times are verified from GitHub. All others are the Dispatcher's approximations, not checked from this repo (it has no access to the other repositories). "time not given" means no source gave one.
-
-Projects: CANLens (Android CAN tool), DashPilot (dash apps + bridge; also owns dashkit-firmware), PocketPilot (Android phone MCP), SecureRemote (SSH MCP). Hardware: DashKit (ESP32) on the C3X (comma, IQ.Pilot) by USB; dashkitd at /data/tools/dashkitd.py.
-
-### Done
-- Battery and leak review:
-  - [time not given] CANLens #35–#39; PocketPilot #229 (Uber automation loop), #230.
-  - [2026-12-04 17:33 Z] SecureRemote #92 **[corrected]**: per-host keepalive, default 15 s; the C3X must be set to 5 s in the host editor. [2026-12-06 21:59 Z] Also SecureRemote #93 (background polls).
-  - [time not given] DashPilot #21–#26, #28 (revert of LeakCanary #27, which crashed release builds), #29–#31.
-- PocketPilot device.battery_usage:
-  - [≈2026-12-05 20:48 Z, Dispatcher] #231: compares the estimates with the real drain.
-  - [≈2026-12-05 22:43 Z, Dispatcher] #232: flags impossible per-uid CPU.
-  - [time not given] Finding: on the owner's S23 Ultra (Android 17) the per-uid CPU counters are broken: they survive full-charge resets and jump by thousands of hours. This is a platform bug, not an app bug.
-- Phone configuration: Tesla app background location revoked [≈2026-12-05 02:30 Z, Dispatcher] and its Bluetooth permissions revoked [≈2026-12-06 evening, Dispatcher] (Tessie handles the phone key); always-on display off [≈2026-12-06, time of day not given, Dispatcher].
-- DashKit firmware install through the comma:
-  - [#41 ≈2026-12-06 23:54 Z, #42 ≈2026-12-07 00:07 Z merged, #43 ≈2026-12-07 00:17 Z opened; Dispatcher] CANLens #41–#43: TCP 62402 with token auth, the "S" handshake, progress view and foreground service.
-  - [time not given] dashkitd.py is edited in place on the C3X and is NOT in git. Backups: dashkitd.py.pre-ota, dashkitd.py.ota-v3.
-  - [≈2026-12-07 00:31 Z, Dispatcher] The first install failed: all chunks K-acked, no O line, came back on the old build. Likely a 3 KB lanes_task stack overflow in esp_ota_end.
-  - [≈2026-12-07 01:36 Z, Dispatcher] Firmware fix on dashkit-firmware fix/usb-ota-stack-and-boot-log @ 36429f8: 8 KB update task, boot/partition G line, O-line flush, BLE-OTA owner plus 30 s timeout.
-- [≈2026-12-07 02:33 Z opened, Dispatcher] Charging "Limited by" (DashPilot #34):
-  - BMS_chargeCurrentLimitMode (0x472) == 6 → Cold battery.
-  - Otherwise, current within max(3 A, 2%) of BMS_voltageRegCurrentTarget (0x472) → Battery.
-  - Uses 0x312 heat target and min pack temperature; removes the 20 °C cut-off and the misleading "Up to 259 kW" (BMS_chgPowerAvailable).
-  - Recordings (local clock times in the names): can-log-comma-2026-12-06-191317 and -192735 (Download/CANLens/comma on the phone).
-
-### Open / to do
-1. [raised: time not given] Dashboard lag (two phones on the DashKit) — awaiting owner approval:
-   - Firmware: 1a per-device BLE drop counters; 1b STREAM_PKTS 3→8; 1c latest-value-per-ID; 1d 15–30 ms connection interval; 1e sticky primary plus round-robin.
-   - Apps: 2a BlinkerHold 1000→500 ms, Ambient blinker on the lamp phase; 2b lightStatus in the background filter.
-   - Then the drive test plan (baseline, iPhone alone, Android foreground, blinker off, wake test).
-2. [raised ≈2026-12-07 00:31 Z, after the failed install; Dispatcher] DashKit OTA: done (dashkit-firmware #14 / 36429f8 merged 2026-12-07 01:38Z, flashed ≈02:04Z, running V Dec 7 01:35:00; checked over SSH ~14:55Z); remaining: verify an install through the comma on the new firmware.
-   - For that install, dashkitd must hold all other writers (sport_kd etc.) during the transfer, wait ≥15 s after the restart, reopen without toggling DTR/RTS, and report the boot reset reason.
-   - Optional: short sha in PROJECT_VER and the V line; a release job publishing dashkit-firmware.bin plus .sha256.
-3. [raised: time not given] Put /data/tools/dashkitd.py under version control.
-4. [raised ≈2026-12-07 02:33 Z, with DashPilot #34; Dispatcher] Charging limits:
-   - Map the taper. userChargeCurrentLimitMode looks like 2 = cold, 0 = normal, 3 = "Battery Almost Full" (seen once, at 81%); needs a full-session recording.
-   - Follow-up PR for wording that matches the car.
-   - Widen the no-mode fallback margin to about 5 °C (the pack was 4.25 °C under target at release).
-   - Investigate 0x27D CP_dcChargeLimits: one constant frame on all 4 buses, so the station-limit flag is suspect.
-5. [raised: time not given] hephaestusd bug: Panda.can_recv() got an unexpected keyword 'timeout_ms'. Not yet routed.
-6. [raised: time not given] DashPilot: residual Activity leak (2 Activities after recreation); optional upstream PRs a–d; LeakCanary option (b).
-7. [raised: time not given] PocketPilot: coordinated Kotlin bump or close dependabot #226; optional folding of isolated uids in battery_usage.
-8. [raised: time not given] Battery follow-up:
-   - Screen-off drain ~92 mAh/h vs ~65 baseline.
-   - Confirm the Tesla BLE reconnects stay at 0.
-   - Optional Samsung bug report on the batterystats counters.
-
-### Working rules
-- Pushes, PRs, merges, deletes and firmware flashing need the owner's confirmation in the owning session; relayed approvals don't count.
-- Never put personal details (email, location) in commits or external requests.
+- **CANLens**: installs DashKit firmware through the comma (TCP 62402). It relies on `dashkitd` at `/data/tools/dashkitd.py` on the C3X, which is deployed and inspected over this app's SSH connection. See the CANLens HANDOFF.
+- **DashPilot** (with **dashkit-firmware**): the dash apps and the DashKit ESP32 firmware connected to the C3X by USB. See their HANDOFF files.
+- **PocketPilot**: a separate MCP server that controls the same phone. It is independent of this app's MCP server.
