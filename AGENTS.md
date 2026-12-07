@@ -25,7 +25,7 @@ Update this section when a path is added, moved, or removed. There is no `gradle
 | `LICENSE` | One-line Apache-2.0 pointer, not the full license text. |
 | `README.md` | Short product blurb. Behind the tree; see the note at the top of this file. |
 | `AGENTS.md` | This file. |
-| `HANDOFF.md` | Handoff for the next agent: what was done (with PR refs), current state, C3X keepalive, known bugs, TODO, and build steps. SecureRemote only; other projects keep their own. Keep it current. |
+| `HANDOFF.md` | Handoff for any agent (Claude, Grok, Codex): what was done (with PR refs), current state and how to read the installed version, ordered TODO with acceptance criteria, open decisions for the owner, build/CI/release steps, and approval rules. SecureRemote only. |
 | `libs/.gitkeep` | Placeholder. Local AARs dropped in `libs/` are not committed. |
 | `.github/workflows/build.yml` | The only workflow. Jobs: `build` (Go tests, unit tests, signed release APK on `main` or debug otherwise), `publish` (upload `SecureRemote.apk` to the `latest` release), `instrumented` (emulator). |
 
@@ -240,7 +240,7 @@ Squash-merge subjects, newest first. Do not treat this as a changelog.
 
 ## Conventions
 
-- Update `AGENTS.md` in the same change set as every subsequent change, before committing. Keep it current with the latest work, key files, features, issues, and conventions. A change that leaves this file stale is incomplete.
+- Update `AGENTS.md` and `HANDOFF.md` in the same change set as every subsequent change, before committing (standing owner instruction, so Grok and other agents can pick up the TODO). Keep it current with the latest work, key files, features, issues, and conventions. A change that leaves this file stale is incomplete.
 - Commits and PR titles are short, plain, and accurate, like the squash subjects above. No conventional-commit prefix.
 - Kotlin official style (`gradle.properties`). New UI goes under `app/src/main/java/com/secrm/ui/<area>/`.
 - New MCP tools: add a `ToolSpec` + handler in `SshTools.register`, route through `onConnection` so the exec/read flag and redaction apply, and cover them in `core/ssh-tools/src/test`.
