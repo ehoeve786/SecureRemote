@@ -1,6 +1,6 @@
 # HANDOFF.md
 
-Handoff notes for the next agent or model working on SecureRemote, whatever the provider. Read `AGENTS.md` first: it is the detailed map of the tree, the security rules, and CI. This file covers what was done, where things stand, and what is left. **Last updated: 2026-12-07 15:10 Z** (base `main` `b890a9b`).
+Handoff notes for the next agent or model working on SecureRemote, whatever the provider. Read `AGENTS.md` first: it is the detailed map of the tree, the security rules, and CI. This file covers what was done, where things stand, and what is left. **Last updated: 2026-12-07 15:16 Z** (base `main` `228e175`).
 
 Timestamps are UTC. Exact ones come from GitHub (PR merge times, commit dates). "≈" marks an approximate one, and "(Dispatcher)" marks one relayed from the Dispatcher session and not checked here.
 
@@ -13,8 +13,9 @@ Timestamps are UTC. Exact ones come from GitHub (PR merge times, commit dates). 
 | 2026-12-01 17:09 Z | #91 `1cf1d69` | `AGENTS.md` documents the whole tree, because the README is out of date. |
 | 2026-12-04 17:33 Z | #92 `2704f00` | Battery and memory review of `main` at `1cf1d69`, items 1–3 and 5–11. Item 4 was skipped on purpose (see TODO). Details are below the table. |
 | 2026-12-06 14:55 Z | `fc338ae` | Optional **Start MCP on boot** (`BootReceiver`, `McpPrefs.startOnBoot`, default off). It is independent of app-open resume (`autoStart`). See "Start on boot" in `AGENTS.md`. |
-| 2026-12-07 14:48 Z | #94 `96cf470` | CI builds are named `1.0.<run>-<short sha>` (`versionName`) and Settings → About shows it, so the build on a phone can be identified. Local builds are `1.0.0-dev`. |
 | 2026-12-06 21:59 Z | #93 `b12c493` | Settings polls stop with the activity (`LifecycleStartEffect`). Non-UI SSH clients (MCP pool, jobs, plugin, key scan) skip the dead-link poll (`watch = false`). The MCP idle watch sleeps until its deadline. MCP auth runs `identify` once per request. Fewer saved-host parses, SFTP progress gated to about 10 updates a second, and a cheaper audit tail. |
+| 2026-12-07 14:48 Z | #94 `96cf470` | CI builds are named `1.0.<run>-<short sha>` (`versionName`) and Settings → About shows it, so the build on a phone can be identified. `versionCode` stays the run number. Local builds are `1.0.0-dev`. |
+| 2026-12-07 ≈15:15 Z | — | Owner installed the APK `1.0.460-4d2d7fa` (versionCode 460) on the phone. It contains #93 and #94. |
 
 What #92 changed. The review behind it was sent ≈2026-12-04 16:25 Z; PR opened 2026-12-04 17:25 Z.
 
@@ -28,10 +29,11 @@ What #92 changed. The review behind it was sent ≈2026-12-04 16:25 Z; PR opened
 
 ### Current state
 
-- `main` CI is green (build, instrumented, publish). The latest APK was uploaded 2026-12-06 22:06 Z, built from #93, at `https://github.com/ehoeve786/SecureRemote/releases/download/latest/SecureRemote.apk`.
-- No open PRs. Since #94, the installed build is identified in Settings → About.
-- The merged branch `claude/placeholder-session-w5jc7b` (from #92) still exists on the remote (left since 2026-12-04 17:33 Z). It is safe to delete with the owner's go-ahead.
-- No open issues.
+- `main` CI is green (build, instrumented, publish) through run 462 (`228e175`).
+- **On the phone:** `1.0.460-4d2d7fa`, installed by the owner ≈2026-12-07 15:15 Z. Read it in Settings → About.
+- **Latest APK** at `https://github.com/ehoeve786/SecureRemote/releases/download/latest/SecureRemote.apk` is `1.0.462-228e175`, uploaded 2026-12-07 15:10 Z. Builds 459–462 have the same app code (`96cf470`); the commits after #94 change only `HANDOFF.md` and `AGENTS.md`. So the installed build is current, and reinstalling 462 changes nothing.
+- No open PRs, no open issues.
+- Remote branches: `main`, and `ccr-8084a41b-x8ln76` (one commit, `93e2f8e` "Add option to log full commands in the MCP audit log", 2026-11-17, never merged). Not reviewed here; ask the owner before merging or deleting it, since logging full commands touches the audit redaction rule in `AGENTS.md`.
 
 ### MCP contract and connection model
 
@@ -81,8 +83,10 @@ The comma C3X (IQ.Pilot) is reached as a saved host in this app. Items marked *(
    - Settings tunnel state updates quickly.
    - Closing the live plugin terminal does not crash.
    - The start-on-boot steps in `AGENTS.md`.
+   - #93: change the MCP idle timeout in Settings while the server runs, and confirm it stops at the new time (the idle watch re-arms through `snapshotFlow`).
+   - *(done ≈2026-12-07 15:15 Z)* #94: the build installed and reads `1.0.460-4d2d7fa`.
 5. *(noted 2026-12-01 17:09 Z in #91)* **README** still calls `core:tunnel` a mock and omits several modules. Rewrite it from `AGENTS.md`.
-6. *(since 2026-12-04 17:33 Z)* Optional: delete the merged branch `claude/placeholder-session-w5jc7b`.
+6. *(found 2026-12-07 15:16 Z)* Decide on the unmerged branch `ccr-8084a41b-x8ln76` (see Current state).
 
 ### Build and test
 
