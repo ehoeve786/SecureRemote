@@ -10,8 +10,12 @@ android {
         applicationId = "com.secrm"
         minSdk = 30 // auth-bound Keystore key (setUserAuthenticationParameters)
         targetSdk = 34
-        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toInt() ?: 1
-        versionName = "1.0.0"
+        // A CI build is numbered by its workflow run and named with its commit, so the build on a phone can be
+        // told apart: 1.0.<run>-<short sha>. A local build has neither and is 1.0.0-dev.
+        val run = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+        val sha = System.getenv("GITHUB_SHA")?.take(7).orEmpty()
+        versionCode = run ?: 1
+        versionName = if (run == null) "1.0.0-dev" else "1.0.$run" + if (sha.isEmpty()) "" else "-$sha"
         ndk { abiFilters += "arm64-v8a" } // phones only; no emulator/32-bit builds
     }
     compileOptions {
