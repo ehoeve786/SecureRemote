@@ -33,8 +33,7 @@ What #92 changed. The review behind it was sent ≈2026-12-04 16:25 Z; PR opened
 - **On the phone:** `1.0.460-4d2d7fa`, installed by the owner ≈2026-12-07 15:15 Z. Read it in Settings → About.
 - **Latest APK** at `https://github.com/ehoeve786/SecureRemote/releases/download/latest/SecureRemote.apk` is `1.0.464-668e1f2`, uploaded 2026-12-07 15:23 Z. Builds 459–464 have the same app code (`96cf470`); the commits after #94 change only `HANDOFF.md` and `AGENTS.md`. So the installed build is current, and reinstalling changes nothing.
 - No open PRs, no open issues.
-- Remote branch `claude/handoff-update` holds only handoff edits already on `main`; safe to delete.
-- Remote branches besides those: `main`, and `ccr-8084a41b-x8ln76` (one commit, `93e2f8e` "Add option to log full commands in the MCP audit log", 2026-11-17, never merged). Not reviewed here; ask the owner before merging or deleting it, since logging full commands touches the audit redaction rule in `AGENTS.md`.
+- Remote branches: `main` only. `claude/handoff-update` and the unmerged `ccr-8084a41b-x8ln76` (`93e2f8e`, "Add option to log full commands in the MCP audit log", 2026-11-17) were deleted from GitHub on 2026-12-07.
 
 ### MCP contract and connection model
 
@@ -82,7 +81,6 @@ The C3X is a saved host whose sshd uses `ClientAliveInterval 10`, so its session
    - #93: change the MCP idle timeout in Settings while the server runs, and confirm it stops at the new time (the idle watch re-arms through `snapshotFlow`).
    - *(done ≈2026-12-07 15:15 Z)* #94: the build installed and reads `1.0.460-4d2d7fa`.
 5. *(noted 2026-12-01 17:09 Z in #91)* **README** still calls `core:tunnel` a mock and omits several modules. Rewrite it from `AGENTS.md`.
-6. *(found 2026-12-07 15:16 Z)* Decide on the unmerged branch `ccr-8084a41b-x8ln76` (see Current state).
 
 ### Build and test
 
