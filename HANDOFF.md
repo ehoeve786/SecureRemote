@@ -1,6 +1,6 @@
 # HANDOFF.md
 
-Handoff notes for the next agent or model working on SecureRemote, whatever the provider. Read `AGENTS.md` first: it is the detailed map of the tree, the security rules, and CI. This file covers what was done, where things stand, and what is left. **Last updated: 2026-12-07 14:55 Z** (base `main` `96cf470`).
+Handoff notes for the next agent or model working on SecureRemote, whatever the provider. Read `AGENTS.md` first: it is the detailed map of the tree, the security rules, and CI. This file covers what was done, where things stand, and what is left. **Last updated: 2026-12-07 15:05 Z** (base `main` `96cf470`).
 
 Timestamps are UTC. Exact ones come from GitHub (PR merge times, commit dates). "≈" marks an approximate one, and "(Dispatcher)" marks one relayed from the Dispatcher session and not checked here.
 
@@ -127,10 +127,8 @@ Projects: CANLens (Android CAN tool), DashPilot (dash apps + bridge; also owns d
    - Firmware: 1a per-device BLE drop counters; 1b STREAM_PKTS 3→8; 1c latest-value-per-ID; 1d 15–30 ms connection interval; 1e sticky primary plus round-robin.
    - Apps: 2a BlinkerHold 1000→500 ms, Ambient blinker on the lamp phase; 2b lightStatus in the background filter.
    - Then the drive test plan (baseline, iPhone alone, Android foreground, blinker off, wake test).
-2. [raised ≈2026-12-07 00:31 Z, after the failed install; Dispatcher] DashKit OTA:
-   - Merge 36429f8 to daily.
-   - First install via BLE OTA (the old firmware can't take the USB path safely), then verify the comma path.
-   - dashkitd must hold all other writers (sport_kd etc.) during the transfer, wait ≥15 s after the restart, reopen without toggling DTR/RTS, and report the boot reset reason.
+2. [raised ≈2026-12-07 00:31 Z, after the failed install; Dispatcher] DashKit OTA: done (dashkit-firmware #14 / 36429f8 merged 2026-12-07 01:38Z, flashed ≈02:04Z, running V Dec 7 01:35:00; checked over SSH ~14:55Z); remaining: verify an install through the comma on the new firmware.
+   - For that install, dashkitd must hold all other writers (sport_kd etc.) during the transfer, wait ≥15 s after the restart, reopen without toggling DTR/RTS, and report the boot reset reason.
    - Optional: short sha in PROJECT_VER and the V line; a release job publishing dashkit-firmware.bin plus .sha256.
 3. [raised: time not given] Put /data/tools/dashkitd.py under version control.
 4. [raised ≈2026-12-07 02:33 Z, with DashPilot #34; Dispatcher] Charging limits:
