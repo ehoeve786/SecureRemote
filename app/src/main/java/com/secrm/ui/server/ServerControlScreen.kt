@@ -560,12 +560,17 @@ private fun promptBatteryExemption(ctx: Context, launch: (Intent) -> Unit) {
 
 @Composable
 private fun AboutSection() {
+    val ctx = LocalContext.current
+    // The installed build's own name, which carries the CI run and commit.
+    val version = remember {
+        runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "unknown"
+    }
     GlassCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(Space.lg)) {
             Text("Secure Remote Manager",
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurface)
-            Text("Version 1.0.0",
+            Text("Version $version",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(Space.sm))
             Text(

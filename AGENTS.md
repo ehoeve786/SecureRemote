@@ -8,7 +8,7 @@ Secure Remote Manager (MCP Server Edition) is an Android app (`applicationId` `c
 
 Stack that is actually in the build files: Kotlin (JVM 17), Jetpack Compose (Material 3), JSch (`com.github.mwiede:jsch`), Ktor CIO 3.0.3, AndroidX Security-Crypto. MCP is hand-rolled in `core/server-mcp` against protocol `2024-11-05` (`initialize`, `notifications/initialized`, `ping`, `tools/list`, `tools/call`). There is no ViewModel layer; the README's "MVVM" line does not match the tree. State lives on `SecureRemoteApp`, `HostSessions`, the `app/.../data` stores, and Compose state.
 
-App SDK: `minSdk` 30 (auth-bound Keystore), `targetSdk` 34, `compileSdk` 37, NDK `arm64-v8a` only. `versionCode` is `GITHUB_RUN_NUMBER` in CI, else 1. `versionName` is `1.0.0`.
+App SDK: `minSdk` 30 (auth-bound Keystore), `targetSdk` 34, `compileSdk` 37, NDK `arm64-v8a` only. `versionCode` is `GITHUB_RUN_NUMBER` in CI, else 1. `versionName` is `1.0.<run>-<short sha>` in CI (`GITHUB_RUN_NUMBER`, first 7 of `GITHUB_SHA`), else `1.0.0-dev`. Settings → About shows the installed `versionName` from the package manager, so the commit can be read off the phone.
 
 ## Repository structure
 
