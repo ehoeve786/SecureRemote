@@ -1,6 +1,6 @@
 # HANDOFF.md
 
-Handoff notes for the next agent or model working on SecureRemote (Claude, Grok, Codex or anyone else). It should be enough to pick up cold. Read `AGENTS.md` first: it is the detailed map of the tree, the security rules, and CI. This file covers what was done, where things stand, the ordered to-do list, open decisions, and how to build and release. **Last updated: 2026-12-07 16:25 Z** (base `main` `4a0df03`).
+Handoff notes for the next agent or model working on SecureRemote (Claude, Grok, Codex or anyone else). It should be enough to pick up cold. Read `AGENTS.md` first: it is the detailed map of the tree, the security rules, and CI. This file covers what was done, where things stand, the ordered to-do list, open decisions, and how to build and release. **Last updated: 2026-12-07 17:50 Z** (base `main` `13c8898`).
 
 **Keep this file and `AGENTS.md` current after every piece of work**, in the same change. That is a standing instruction from the owner.
 
@@ -12,12 +12,16 @@ Timestamps are UTC. Exact ones come from GitHub (PR merge times, commit dates). 
 
 | When (UTC) | Ref | What and why |
 | --- | --- | --- |
-| 2026-12-01 17:09 Z | #91 `1cf1d69` | `AGENTS.md` documents the whole tree, because the README is out of date. |
+| 2026-11-30 17:07 Z | #89 `5b7ec5e` | Instrumented CI fixed: free-disk step and emulator `disk-size: 4G`. The AVD never booted because userdata needed about 7.4 GB and the runner had about 6.8 GB free. (Grok, Secure Remote bot) |
+| 2026-11-30 17:21 Z | #88 `8b9a216` | Brought up to date with #89, reran checks, squash-merged: Grok's OAuth redirect is allowed and tokens record the client name (Claude or Grok). (Grok, Secure Remote bot) |
+| 2026-12-01 17:01 Z | #90 `86e2b5b` | First `AGENTS.md`: tree, MCP auth, security rules, CI disk note, keep-current rule. (Grok, Secure Remote bot), via cloud agent |
+| 2026-12-01 17:09 Z | #91 `1cf1d69` | `AGENTS.md` documents the whole tree, because the README is out of date. (Grok, Secure Remote bot), via cloud agent |
 | 2026-12-04 17:33 Z | #92 `2704f00` | Battery and memory review of `main` at `1cf1d69`, items 1–3 and 5–11. Item 4 was skipped on purpose (see TODO). Details are below the table. |
-| 2026-12-06 14:55 Z | `fc338ae` | Optional **Start MCP on boot** (`BootReceiver`, `McpPrefs.startOnBoot`, default off). It is independent of app-open resume (`autoStart`). See "Start on boot" in `AGENTS.md`. |
+| 2026-12-06 14:55 Z | `fc338ae` | Optional **Start MCP on boot** (`BootReceiver`, `McpPrefs.startOnBoot`, default off). It is independent of app-open resume (`autoStart`). See "Start on boot" in `AGENTS.md`. (Grok, Secure Remote bot), via cloud agent; pushed to `main` at the owner's request. |
 | 2026-12-06 21:59 Z | #93 `b12c493` | Settings polls stop with the activity (`LifecycleStartEffect`). Non-UI SSH clients (MCP pool, jobs, plugin, key scan) skip the dead-link poll (`watch = false`). The MCP idle watch sleeps until its deadline. MCP auth runs `identify` once per request. Fewer saved-host parses, SFTP progress gated to about 10 updates a second, and a cheaper audit tail. |
 | 2026-12-07 14:48 Z | #94 `96cf470` | CI builds are named `1.0.<run>-<short sha>` (`versionName`) and Settings → About shows it, so the build on a phone can be identified. `versionCode` stays the run number. Local builds are `1.0.0-dev`. |
 | 2026-12-07 ≈16:15 Z | — | Installed build confirmed on the phone: `1.0.462-228e175` (versionCode 462). Same app code as #94; the commits after #94 are docs-only. |
+| 2026-12-07 ≈17:35 Z | — | Read-only review of PRs, review comments, CI and this file: no open PRs, issues or review comments; CI green through run 471 (`13c8898`). Nothing changed. (Grok, Secure Remote bot) |
 
 What #92 changed. The review behind it was sent ≈2026-12-04 16:25 Z; PR opened 2026-12-04 17:25 Z.
 
@@ -31,7 +35,7 @@ What #92 changed. The review behind it was sent ≈2026-12-04 16:25 Z; PR opened
 
 ### Current state
 
-- `main` CI is green (build, instrumented, publish) through run 468 (`4a0df03`).
+- `main` CI is green (build, instrumented, publish) through run 471 (`13c8898`).
 - **On the phone:** `1.0.462-228e175` (versionCode 462), confirmed on the device ≈2026-12-07 16:15 Z (Dispatcher readback, and `cmd package list packages --show-versioncode com.secrm` → 462). Code is the same as #94. To check again: Settings → About shows `versionName`, or `adb shell cmd package list packages --show-versioncode com.secrm` gives the versionCode (= CI run number).
 - **Latest APK** at `https://github.com/ehoeve786/SecureRemote/releases/download/latest/SecureRemote.apk` is from the newest `main` build. Builds 459 onward have the same app code (`96cf470`, #94); later commits change only `HANDOFF.md` and `AGENTS.md`. So any build ≥ 459 is current, and reinstalling a later one changes nothing.
 - **Version scheme (#94):** `versionName` = `1.0.<GITHUB_RUN_NUMBER>-<first 7 of GITHUB_SHA>`, `versionCode` = `GITHUB_RUN_NUMBER` (always increases, so a new build installs over an old one). Local builds are `1.0.0-dev` / 1. A build on the phone maps to a commit through its sha.
