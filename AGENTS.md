@@ -230,7 +230,7 @@ Removing either step will fail the instrumented job again on stock runners. The 
 
 Squash-merge subjects, newest first. Do not treat this as a changelog.
 
-- *(unmerged)* Gradle wrapper 9.7.1 added; CI calls `./gradlew`.
+- **#97** — Gradle wrapper 9.7.1 (checksum-pinned); CI calls `./gradlew`.
 - **#88** `8b9a216` — Grok may connect (redirect URI + trailing slash). Connected clients are named Claude or Grok from the redirect URI, including across refresh. Older stored tokens stay Claude.
 - **#89** `5b7ec5e` — emulator disk-space fix above.
 - **#87** `bccc909` — `McpServerService` restarts the Ktor server when Android recreates the service with a null action after a kill (`START_STICKY`). Without that, Tailscale's proxy answers agents with 502.
