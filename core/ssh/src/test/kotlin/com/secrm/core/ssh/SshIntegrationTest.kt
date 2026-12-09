@@ -212,6 +212,44 @@ class SshIntegrationTest {
         }
     }
 
+    @Test fun streamCopiesALargeFileBetweenTwoClients() = runBlocking {
+        val bytes = ByteArray(40 * 1024 * 1024).also { java.util.Random(7).nextBytes(it) }
+        Files.write(root.resolve("big.bin"), bytes)
+        connectOrFail()
+        val other = SshClientManager()
+        try {
+            assertTrue(other.connect(config()))
+            val a = SftpClient(ssh)
+            val b = SftpClient(other)
+            val home = a.home()
+            SftpClient.stream(a, SftpClient.join(home, "big.bin"), b, SftpClient.join(home, "copy.bin"), onProgress = { if (it % (4 * 1024 * 1024) < 40000) Thread.sleep(200) })
+            assertTrue(bytes.contentEquals(Files.readAllBytes(root.resolve("copy.bin"))))
+            a.close(); b.close()
+        } finally {
+            other.shutdown()
+        }
+    }
+
+    @Test fun streamReportsTheUploadsOwnError() = runBlocking {
+        Files.write(root.resolve("big.bin"), ByteArray(8 * 1024 * 1024))
+        connectOrFail()
+        val other = SshClientManager()
+        try {
+            assertTrue(other.connect(config()))
+            val a = SftpClient(ssh)
+            val b = SftpClient(other)
+            val home = a.home()
+            val err = runCatching {
+                SftpClient.stream(a, SftpClient.join(home, "big.bin"), b, SftpClient.join(home, "no/such/dir/copy.bin"))
+            }.exceptionOrNull()
+            assertTrue("got $err", err is SftpStreamException && err.side == "writing the destination")
+            assertTrue("got $err", err!!.message!!.contains("No such file"))
+            a.close(); b.close()
+        } finally {
+            other.shutdown()
+        }
+    }
+
     @Test fun forwardsReportHowLongTheyHaveBeenIdle() = runBlocking {
         connectOrFail()
         assertEquals(null, ssh.forwardsIdleMs())

@@ -9,12 +9,27 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
+import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+
+/** A cross-host copy failed; [side] is "reading the source" or "writing the destination", [bytes] how far it got. */
+class SftpStreamException(val side: String, val bytes: Long, cause: Throwable) :
+    IOException("Copy failed $side after $bytes bytes: ${rootMessage(cause)}", cause) {
+    private companion object {
+        fun rootMessage(t: Throwable): String {
+            var c = t
+            while (c.cause != null && c.cause !== c) c = c.cause!!
+            return c.message ?: c.toString()
+        }
+    }
+}
 
 data class SftpEntry(
     val name: String,
@@ -217,6 +232,64 @@ class SftpClient(private val ssh: SshClientManager, private val idleMs: Long = 6
     }
 
     companion object {
+        /** In-memory buffer between the two hosts in [stream]. */
+        const val PIPE_BYTES = 256 * 1024
+
+        /**
+         * Copies [path] on [src] to [to] on [dst] through an in-memory pipe, so the phone holds no copy. [src] and [dst]
+         * must be different clients: each runs one request at a time, so one client would wait on itself.
+         * A failure names the side that failed and how far the copy got.
+         */
+        suspend fun stream(
+            src: SftpClient, path: String, dst: SftpClient, to: String,
+            shouldCancel: () -> Boolean = { false }, onProgress: (Long) -> Unit = {},
+        ) = pipe(
+            produce = { out -> src.download(path, out, shouldCancel) },
+            consume = { input -> dst.upload(input, to, shouldCancel, onProgress) },
+        )
+
+        /**
+         * Runs [produce] (writing) and [consume] (reading) on the two ends of an in-memory pipe and reports the side that
+         * failed first, with the bytes that crossed the pipe. Closing one end makes the other side's next call fail with
+         * "Pipe closed", which is a consequence, not the cause:
+         * - [consume] failed: its own error is thrown.
+         * - [produce] failed: [consume] reads to the end and returns; [produce]'s error is thrown, so a short copy never
+         *   counts as done.
+         * - [consume] returned while [produce] was still writing: the destination stopped early. That is thrown as its
+         *   own failure instead of the writer's "Pipe closed".
+         */
+        internal suspend fun pipe(
+            produce: suspend (java.io.OutputStream) -> Unit,
+            consume: suspend (java.io.InputStream) -> Unit,
+            bufferBytes: Int = PIPE_BYTES,
+        ) = supervisorScope {
+            val input = java.io.PipedInputStream(bufferBytes)
+            val output = java.io.PipedOutputStream(input)
+            val crossed = java.util.concurrent.atomic.AtomicLong()
+            val counted = object : java.io.FilterInputStream(input) {
+                override fun read(): Int = super.read().also { if (it >= 0) crossed.incrementAndGet() }
+                override fun read(b: ByteArray, off: Int, len: Int): Int =
+                    super.read(b, off, len).also { if (it > 0) crossed.addAndGet(it.toLong()) }
+            }
+            val produced = java.util.concurrent.atomic.AtomicBoolean()
+            // Supervised: a failed writer must not cancel this scope and replace the reader's own error.
+            val writing = async(Dispatchers.IO) { output.use { produce(it) }; produced.set(true) }
+            val read = runCatching { counted.use { consume(it) } }
+            read.exceptionOrNull()?.let { e ->
+                writing.cancel()
+                throw SftpStreamException("writing the destination", crossed.get(), e)
+            }
+            val endedEarly = !writing.isCompleted
+            runCatching { writing.await() }.exceptionOrNull()?.let { e ->
+                if (endedEarly && !produced.get()) throw SftpStreamException(
+                    "writing the destination", crossed.get(),
+                    // The writer's "Pipe closed" is kept as suppressed, not as the cause, so the message names the real problem.
+                    IOException("the destination stopped reading before the source finished").apply { addSuppressed(e) },
+                )
+                throw SftpStreamException("reading the source", crossed.get(), e)
+            }
+        }
+
         /** Symlinks resolved per listing; a folder of many links would otherwise cost a round trip for each. */
         const val MAX_LINK_STATS = 32
         fun join(dir: String, name: String) = if (dir.endsWith("/")) dir + name else "$dir/$name"
