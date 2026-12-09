@@ -5,6 +5,7 @@ import com.secrm.core.ssh.SshClientManager
 import com.secrm.core.ssh.SshState
 import com.secrm.core.ssh.tools.SavedConnection
 import com.secrm.core.ssh.tools.connectSaved
+import com.secrm.core.ssh.tools.routes
 import com.secrm.core.terminal.TerminalBridge
 import com.secrm.ui.sftp.Clip
 import com.secrm.ui.sftp.SftpController
@@ -120,9 +121,8 @@ class HostSessions(private val app: SecureRemoteApp) {
 
     /** The key a host without one presents, for the owner to approve before connecting. Sends no credentials. */
     suspend fun scanKey(conn: SavedConnection): String? {
-        // The same routes as a connect: the pinned route if there is one, else direct, then the fallback.
-        val routes = if (conn.via != null) listOf(conn.via) else listOfNotNull(null, conn.fallbackVia)
-        for (route in routes) {
+        // The same routes, in the same order, as a connect (connectSaved).
+        for (route in conn.routes()) {
             val probe = app.newClient()
             val key = try { probe.scanHostKey(conn.host, conn.port, route) } finally { probe.shutdown() }
             if (key != null) return key

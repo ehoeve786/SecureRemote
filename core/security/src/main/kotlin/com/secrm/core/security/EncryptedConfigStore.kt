@@ -40,21 +40,40 @@ class EncryptedConfigStore(private val context: Context) {
         const val TAG = "EncryptedConfigStore"
     }
 
-    fun put(k: String, v: String) { prefs?.edit()?.putString(k, v)?.apply() }
+    /** Called for each write dropped because [keystoreLost], so the app can tell the owner it was not saved. */
+    @Volatile var onWriteDropped: (() -> Unit)? = null
+
+    /** False, and nothing stored, while [keystoreLost]. */
+    fun put(k: String, v: String): Boolean {
+        val p = prefs ?: return dropped()
+        p.edit().putString(k, v).apply()
+        return true
+    }
     fun get(k: String): String? = prefs?.getString(k, null)
-    fun remove(k: String) { prefs?.edit()?.remove(k)?.apply() }
+    /** False, and nothing removed, while [keystoreLost]. */
+    fun remove(k: String): Boolean {
+        val p = prefs ?: return dropped()
+        p.edit().remove(k).apply()
+        return true
+    }
+
+    private fun dropped(): Boolean {
+        Log.w(TAG, "Write dropped: the secure store needs a reset")
+        onWriteDropped?.invoke()
+        return false
+    }
 
     var sshConnectionsJson: String?
-        get() = get("ssh.connections"); set(v) = put("ssh.connections", v ?: "")
+        get() = get("ssh.connections"); set(v) { put("ssh.connections", v ?: "") }
     /** Set once existing saved hosts have been reset to not readable over MCP. */
     var mcpReadDefaultMigrated: Boolean
-        get() = get("mcp.read.migrated") == "1"; set(v) = put("mcp.read.migrated", if (v) "1" else "0")
+        get() = get("mcp.read.migrated") == "1"; set(v) { put("mcp.read.migrated", if (v) "1" else "0") }
     /** Set once the removed Bitwarden integration's stored login and Keystore key have been deleted. */
     var bitwardenRemoved: Boolean
-        get() = get("bw.removed") == "1"; set(v) = put("bw.removed", if (v) "1" else "0")
+        get() = get("bw.removed") == "1"; set(v) { put("bw.removed", if (v) "1" else "0") }
     var mcpBearerToken: String?
-        get() = get("mcp.tok"); set(v) = put("mcp.tok", v ?: "")
+        get() = get("mcp.tok"); set(v) { put("mcp.tok", v ?: "") }
     /** Token for the on-phone port. Its own secret, not derived from the remote bearer. */
     var mcpLocalToken: String?
-        get() = get("mcp.local"); set(v) = put("mcp.local", v ?: "")
+        get() = get("mcp.local"); set(v) { put("mcp.local", v ?: "") }
 }

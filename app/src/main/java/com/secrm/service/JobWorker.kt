@@ -26,32 +26,44 @@ class JobWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
     override suspend fun doWork(): Result {
         val app = applicationContext as SecureRemoteApp
         val now = System.currentTimeMillis()
-        for (job in app.jobs.list()) {
-            // The worker wakes once per shortest interval, a little early or late; without slack a job it wakes for
-            // just before its time would wait a whole extra period.
-            if (now - job.lastRun < job.intervalMinutes * 60_000L - DUE_SLACK_MS) continue
-            val (ok, summary) = runJob(app, job)
-            app.jobs.recordRun(job.id, now, summary)
-            if (!ok || job.notifyAlways) notify(job, ok, summary)
+        // The worker wakes once per shortest interval, a little early or late; without slack a job it wakes for
+        // just before its time would wait a whole extra period.
+        val due = app.jobs.list().filter { now - it.lastRun >= it.intervalMinutes * 60_000L - DUE_SLACK_MS }
+        // One SSH session per host, shared by that host's due jobs, instead of one each.
+        for ((host, jobs) in due.groupBy { it.connection }) {
+            runOnHost(app, host, jobs) { job, ok, summary ->
+                app.jobs.recordRun(job.id, now, summary)
+                if (!ok || job.notifyAlways) notify(job, ok, summary)
+            }
         }
         return Result.success()
     }
 
-    /** Connects like the owner's app does (pinned host key, no network search) and runs the command once. */
-    private suspend fun runJob(app: SecureRemoteApp, job: Job): Pair<Boolean, String> {
-        val conn: SavedConnection = app.connections.find(job.connection)
-            ?: return false to "Connection '${job.connection}' no longer exists"
-        val auth = app.connections.authFor(conn) ?: return false to "Credentials are missing for ${conn.name}"
+    /** Connects like the owner's app does (pinned host key, no network search) and runs each job's command once. */
+    private suspend fun runOnHost(
+        app: SecureRemoteApp, host: String, jobs: List<Job>, done: (Job, Boolean, String) -> Unit,
+    ) {
+        fun failAll(why: String) = jobs.forEach { done(it, false, why) }
+        val conn: SavedConnection = app.connections.find(host) ?: return failAll("Connection '$host' no longer exists")
+        val auth = app.connections.authFor(conn) ?: return failAll("Credentials are missing for ${conn.name}")
+        val secrets = Redact.secretsOf(auth)
         val client = app.newClient()
-        return try {
-            if (!client.connectSaved(conn, auth, app.connections, allowRediscover = false)) {
-                return false to "Could not connect to ${conn.host}"
+        try {
+            val connected = runCatching { client.connectSaved(conn, auth, app.connections, allowRediscover = false) }
+            if (connected.getOrDefault(false) != true) {
+                return failAll(connected.exceptionOrNull()?.let { Redact.text(it.message ?: "job failed", secrets) }
+                    ?: "Could not connect to ${conn.host}")
             }
-            val r = withTimeout(JOB_TIMEOUT_MS) { client.execResult(job.command) }
-            val output = Redact.text(r.stdout + r.stderr, Redact.secretsOf(auth)).trim()
-            (r.exitCode == 0) to "exit ${r.exitCode}" + if (output.isEmpty()) "" else ": ${output.take(200)}"
-        } catch (t: Exception) {
-            false to Redact.text(t.message ?: "job failed", Redact.secretsOf(auth))
+            for (job in jobs) {
+                val (ok, summary) = try {
+                    val r = withTimeout(JOB_TIMEOUT_MS) { client.execResult(job.command) }
+                    val output = Redact.text(r.stdout + r.stderr, secrets).trim()
+                    (r.exitCode == 0) to "exit ${r.exitCode}" + if (output.isEmpty()) "" else ": ${output.take(200)}"
+                } catch (t: Exception) {
+                    false to Redact.text(t.message ?: "job failed", secrets)
+                }
+                done(job, ok, summary)
+            }
         } finally {
             client.shutdown()
         }

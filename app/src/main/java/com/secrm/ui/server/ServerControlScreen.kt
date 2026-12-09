@@ -369,7 +369,7 @@ private fun McpSection(app: SecureRemoteApp, onOpenAudit: () -> Unit) {
                 PillButton(
                     if (connected.size == 1) "Disconnect ${connected.single()}" else "Disconnect all",
                     PillStyle.Ghost, Modifier.weight(1f)
-                ) { app.oauth.revokeAll(); app.mcpSessions.closeAll(); pairing = null; connected = emptyList() }
+                ) { app.disconnectAiClients(); pairing = null; connected = emptyList() }
             }
             pairing?.let {
                 Text("Pairing code (10 min, single use)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -420,7 +420,7 @@ private fun McpSection(app: SecureRemoteApp, onOpenAudit: () -> Unit) {
                         "Every client using the current token stops working until it gets the new one.",
                         "Rotate", onConfirm = {
                             askRotate = false
-                            bearer = McpServerService.newSecret().also { app.config.mcpBearerToken = it }
+                            bearer = app.rotateMcpBearer()
                         }, onDismiss = { askRotate = false },
                     )
                 }
@@ -649,8 +649,7 @@ private fun AgentTokensSection(app: SecureRemoteApp) {
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (!a.revoked) TextButton(onClick = {
-                app.agents.revoke(a.id)
-                app.mcpSessions.closeAll() // sessions are shared, so this also ends other clients' forwards
+                app.revokeAgent(a.id)
                 agents = app.agents.list()
             }) { Text("Revoke", color = MaterialTheme.colorScheme.error) }
         }

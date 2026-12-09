@@ -2,6 +2,7 @@ package com.secrm.service
 
 import com.secrm.core.domain.randomHex
 import com.secrm.core.domain.constantTimeEquals
+import com.secrm.core.domain.sha256Hex
 import android.app.*
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -132,18 +133,19 @@ class McpServerService : Service() {
 
         if (server?.isRunning() == true) return
         val app = application as SecureRemoteApp
-        val bearer = app.config.mcpBearerToken.takeIf { !it.isNullOrBlank() }
-            ?: newSecret().also { app.config.mcpBearerToken = it }
+        app.config.mcpBearerToken.takeIf { !it.isNullOrBlank() }
+            ?: newSecret().also { app.config.mcpBearerToken = it; app.forgetMcpBearer() }
         val local = app.config.mcpLocalToken.takeIf { !it.isNullOrBlank() }
             ?: newSecret().also { app.config.mcpLocalToken = it }
 
-        // Read on every request, so a rotated token takes effect without a restart.
-        // Names the client a remote bearer belongs to; null means it is not accepted.
-        // An agent token's label, then "Claude" or "Grok" from the OAuth pairing, then "mcp" for the static bearer,
-        // which is decrypted only when nothing else matched.
+        // Checked on every request against in-memory copies that rotate and revoke update, so a change takes effect
+        // without a restart. Names the client a remote bearer belongs to; null means it is not accepted.
+        // An agent token's label, then "Claude" or "Grok" from the OAuth pairing, then "mcp" for the static bearer.
+        // The bearer is hashed once for both hash lookups.
         val identify: (String) -> String? = { presented ->
-            app.agents.match(presented) ?: app.oauth.clientOf(presented)
-                ?: "mcp".takeIf { app.config.mcpBearerToken.let { !it.isNullOrEmpty() && constantTimeEquals(presented, it) } }
+            val h = sha256Hex(presented)
+            app.agents.matchHash(h) ?: app.oauth.clientOfHash(h)
+                ?: "mcp".takeIf { app.mcpBearer?.let { constantTimeEquals(presented, it) } == true }
         }
         val started = McpHttpServer(
             dispatcher = app.dispatcher,

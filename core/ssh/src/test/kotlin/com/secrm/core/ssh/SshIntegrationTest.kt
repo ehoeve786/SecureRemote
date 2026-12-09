@@ -191,6 +191,27 @@ class SshIntegrationTest {
         }
     }
 
+    @Test fun listResolvesOnlySomeLinksAndIsDirResolvesTheRest() = runBlocking {
+        val dir = Files.createDirectories(root.resolve("links"))
+        val target = Files.createDirectories(root.resolve("target"))
+        val count = SftpClient.MAX_LINK_STATS + 3
+        repeat(count) { Files.createSymbolicLink(dir.resolve("l%03d".format(it)), target) }
+        connectOrFail()
+        val sftp = SftpClient(ssh)
+        try {
+            val entries = sftp.list(SftpClient.join(sftp.home(), "links"))
+            assertEquals(count, entries.size)
+            assertTrue(entries.all { it.isLink })
+            // One round trip per resolved link, so a folder of many links stops at the cap.
+            assertEquals(SftpClient.MAX_LINK_STATS, entries.count { it.isDir })
+            val unresolved = entries.first { !it.isDir }
+            assertTrue(sftp.isDir(unresolved.path))
+            assertFalse(sftp.isDir(SftpClient.join(sftp.home(), "hello.txt")))
+        } finally {
+            sftp.close()
+        }
+    }
+
     @Test fun forwardsReportHowLongTheyHaveBeenIdle() = runBlocking {
         connectOrFail()
         assertEquals(null, ssh.forwardsIdleMs())

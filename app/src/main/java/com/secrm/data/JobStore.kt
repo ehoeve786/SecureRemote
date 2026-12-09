@@ -2,8 +2,6 @@ package com.secrm.data
 
 import com.secrm.core.security.EncryptedConfigStore
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.builtins.ListSerializer
-import kotlinx.serialization.json.Json
 import java.util.UUID
 
 /**
@@ -22,33 +20,25 @@ data class Job(
     val lastResult: String = "",
 )
 
-class JobStore(private val store: EncryptedConfigStore) {
-    @Synchronized
-    fun list(): List<Job> = store.get(KEY)?.let {
-        runCatching { json.decodeFromString(ListSerializer(Job.serializer()), it) }.getOrNull()
-    }.orEmpty()
+/** Writes return false, and change nothing, when the stored jobs cannot be read or the store refused the save. */
+class JobStore(store: EncryptedConfigStore) {
+    private val items = StoredList(Job.serializer(), { store.get(KEY) }, { store.put(KEY, it) })
 
-    @Synchronized
+    fun list(): List<Job> = items.list()
+
     fun add(name: String, connection: String, command: String, intervalMinutes: Long, notifyAlways: Boolean) =
-        write(list() + Job(UUID.randomUUID().toString(), name.trim().take(60), connection, command,
-            intervalMinutes.coerceAtLeast(15), notifyAlways))
+        items.update { it + Job(UUID.randomUUID().toString(), name.trim().take(60), connection, command,
+            intervalMinutes.coerceAtLeast(15), notifyAlways) }
 
-    @Synchronized
-    fun delete(id: String) = write(list().filterNot { it.id == id })
+    fun delete(id: String) = items.update { list -> list.filterNot { it.id == id } }
 
     /** Jobs name their host, so a renamed host takes its jobs with it. */
-    @Synchronized
-    fun renameConnection(from: String, to: String) = write(list().map { if (it.connection == from) it.copy(connection = to) else it })
+    fun renameConnection(from: String, to: String) =
+        items.update { list -> list.map { if (it.connection == from) it.copy(connection = to) else it } }
 
-    @Synchronized
-    fun recordRun(id: String, at: Long, result: String) = write(list().map {
-        if (it.id == id) it.copy(lastRun = at, lastResult = result.take(300)) else it
-    })
-
-    private fun write(items: List<Job>) = store.put(KEY, json.encodeToString(ListSerializer(Job.serializer()), items))
-
-    private companion object {
-        const val KEY = "jobs"
-        val json = Json { ignoreUnknownKeys = true }
+    fun recordRun(id: String, at: Long, result: String) = items.update { list ->
+        list.map { if (it.id == id) it.copy(lastRun = at, lastResult = result.take(300)) else it }
     }
+
+    private companion object { const val KEY = "jobs" }
 }

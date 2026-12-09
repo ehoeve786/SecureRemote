@@ -10,6 +10,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
 import com.secrm.SecureRemoteApp
 import com.secrm.core.ssh.tools.fillSnippet
 import com.secrm.core.ssh.tools.placeholdersOf
@@ -20,6 +22,7 @@ import com.secrm.design.*
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SnippetSheet(app: SecureRemoteApp, onInsert: (String) -> Unit, onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
     var snippets by remember { mutableStateOf(app.snippets.list()) }
     var name by remember { mutableStateOf("") }
     var command by remember { mutableStateOf("") }
@@ -63,7 +66,7 @@ fun SnippetSheet(app: SecureRemoteApp, onInsert: (String) -> Unit, onDismiss: ()
                 if (placeholdersOf(s.command).isEmpty()) onInsert(cmd)
                 else { filling = s; values = emptyMap() }
             }, onDelete = {
-                app.snippets.delete(s.id)
+                if (!app.snippets.delete(s.id)) Toast.makeText(ctx, NOT_SAVED, Toast.LENGTH_LONG).show()
                 snippets = app.snippets.list()
             }) }
             item {
@@ -75,9 +78,10 @@ fun SnippetSheet(app: SecureRemoteApp, onInsert: (String) -> Unit, onDismiss: ()
                     label = { Text("Command") }, modifier = Modifier.fillMaxWidth())
                 PillButton("Save snippet", PillStyle.Primary, enabled = name.isNotBlank() && command.isNotBlank(),
                     modifier = Modifier.fillMaxWidth(), onClick = {
-                        app.snippets.add(name, command)
+                        // Kept in the form when not saved, so nothing typed is lost.
+                        if (app.snippets.add(name, command)) { name = ""; command = "" }
+                        else Toast.makeText(ctx, NOT_SAVED, Toast.LENGTH_LONG).show()
                         snippets = app.snippets.list()
-                        name = ""; command = ""
                     })
             }
             item { Spacer(Modifier.height(Space.xxl)) }
@@ -95,3 +99,5 @@ private fun SnippetRow(s: Snippet, onInsert: (String) -> Unit, onDelete: () -> U
         TextButton(onClick = onDelete) { Text("Delete", color = MaterialTheme.colorScheme.error) }
     }
 }
+
+private const val NOT_SAVED = "Not saved: the stored snippets can't be read, or storage needs a reset"

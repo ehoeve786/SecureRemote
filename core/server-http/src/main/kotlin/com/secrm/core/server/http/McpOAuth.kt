@@ -70,7 +70,11 @@ class McpOAuth(
 
     /** The display name of the client a live access token was issued to ("Claude", "Grok"), or null if it is not valid. */
     @Synchronized
-    fun clientOf(token: String): String? = tokens[sha(token)]?.takeIf { it.kind == 'a' && it.expires > now() }?.client
+    fun clientOf(token: String): String? = clientOfHash(sha(token))
+
+    /** [clientOf] for a token already hashed with `sha256Hex`, so one request hashes its bearer once. */
+    @Synchronized
+    fun clientOfHash(hash: String): String? = tokens[hash]?.takeIf { it.kind == 'a' && it.expires > now() }?.client
 
     /** Display names of the clients that are connected now (hold a live access or refresh token), sorted. */
     @Synchronized

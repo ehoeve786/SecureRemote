@@ -77,6 +77,13 @@ fun SavedConnections.authFor(conn: SavedConnection): SshAuth? = when (conn.authM
 }
 
 /**
+ * The routes a connect to this host tries, in order; a null entry is direct. Host-key scans use the same list,
+ * so a host the app can connect to is also one it can scan. [netKey] is the phone's current network.
+ */
+fun SavedConnection.routes(netKey: String? = currentNetworkKey()): List<String?> =
+    orderRoutes(via, fallbackVia, onLocalNetwork(host), netKey?.let { routeByNetwork[it] })
+
+/**
  * Connects to a saved connection, pinned to its host key. A host with no key yet is pinned only to
  * [approvedKey], the key the owner checked in the app; any other key is refused. With [allowRediscover],
  * a failed direct connect follows the device to its new address by host key and saves it.
@@ -89,10 +96,8 @@ suspend fun SshClientManager.connectSaved(
     allowRediscover: Boolean = true,
     approvedKey: String? = null,
 ): Boolean {
-    val fallback = conn.fallbackVia?.takeIf { conn.via == null }
     val netKey = currentNetworkKey()
-    val routes = orderRoutes(conn.via, fallback, onLocalNetwork(conn.host), netKey?.let { conn.routeByNetwork[it] })
-    for (route in routes) {
+    for (route in conn.routes(netKey)) {
         // Only the direct attempt may search for a moved host; a tunnel attempt never probes the network.
         if (connectOn(conn, route, auth, saved, allowRediscover && route == null, approvedKey)) {
             rememberRoute(conn, netKey, route, saved)

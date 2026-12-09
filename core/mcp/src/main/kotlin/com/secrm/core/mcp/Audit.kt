@@ -1,6 +1,7 @@
 package com.secrm.core.mcp
 
 import android.content.Context
+import com.secrm.core.domain.SecretText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -21,17 +22,11 @@ data class AuditEntry(
 class McpAuditLog(context: Context) {
     private val file = File(context.filesDir, "mcp_audit.jsonl")
     private val json = Json
-    private val pats = listOf(
-        Regex("(?i)(pass(word)?|secret|token|api[_-]?key)\\s*[:=]\\s*\\S+"),
-        Regex("(?i)bearer\\s+\\S+"),
-        Regex("[A-Za-z0-9+/]{40,}={0,2}")
-    )
     private val rotated = File(file.path + ".1")
     private val lock = Mutex()
 
     suspend fun record(e: AuditEntry) = withContext(Dispatchers.IO) {
-        var s = e.argsRedacted; pats.forEach { s = it.replace(s, "[REDACTED]") }
-        val line = json.encodeToString(e.copy(argsRedacted = s)) + "\n"
+        val line = json.encodeToString(e.copy(argsRedacted = SecretText.scrubForAudit(e.argsRedacted))) + "\n"
         lock.withLock {
             // Keep the log bounded: the current file rotates at MAX_BYTES (1 MB) into one previous file, so at most 2 MB is kept.
             if (file.length() > MAX_BYTES) file.renameTo(rotated)
