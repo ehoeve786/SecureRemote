@@ -14,16 +14,22 @@ class AgentTokens(private val store: EncryptedConfigStore) {
 
     private class Record(val agent: Agent, val hash: String)
 
+    // Decrypted and parsed once, not on every MCP request; every write in this process goes through [write].
+    private var cache: List<Record>? = null
+
     /** One record per line: id, label, hash, created, revoked; tab-separated, labels kept free of tabs and newlines. */
-    private fun read(): List<Record> = store.get(KEY).orEmpty().lines().mapNotNull { line ->
+    private fun read(): List<Record> = cache ?: store.get(KEY).orEmpty().lines().mapNotNull { line ->
         val f = line.split('\t')
         if (f.size != 5) return@mapNotNull null
         Record(Agent(f[0], f[1], f[3], f[4] == "1"), f[2])
-    }
+    }.also { if (!store.keystoreLost) cache = it }
 
     private fun write(records: List<Record>) = store.put(KEY, records.joinToString("\n") { r ->
         listOf(r.agent.id, r.agent.label, r.hash, r.agent.created, if (r.agent.revoked) "1" else "0").joinToString("\t")
-    })
+    }).also { saved -> cache = if (saved) records else null }
+
+    /** Forgets the cached list, after the store itself was reset. */
+    @Synchronized fun reload() { cache = null }
 
     @Synchronized fun list(): List<Agent> = read().map { it.agent }
 
@@ -45,11 +51,9 @@ class AgentTokens(private val store: EncryptedConfigStore) {
         if (r.agent.id == id) Record(r.agent.copy(revoked = true), r.hash) else r
     })
 
-    /** The label of the active agent [token] belongs to, or null. */
-    @Synchronized fun match(token: String): String? {
-        val h = hash(token)
-        return read().firstOrNull { !it.agent.revoked && constantTimeEquals(it.hash, h) }?.agent?.label
-    }
+    /** The label of the active agent whose token hashes (with [sha256Hex]) to [h], or null. */
+    @Synchronized fun matchHash(h: String): String? =
+        read().firstOrNull { !it.agent.revoked && constantTimeEquals(it.hash, h) }?.agent?.label
 
     private fun hash(token: String) = sha256Hex(token)
 

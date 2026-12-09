@@ -79,18 +79,28 @@ class SftpClient(private val ssh: SshClientManager, private val idleMs: Long = 6
 
     suspend fun home(): String = run { it.realpath(".") }
 
+    /**
+     * The entries of [dir]. A symlink counts as a folder if what it points at is one. Each link costs a round trip
+     * to find out, so only the first [MAX_LINK_STATS] are resolved here; the rest show as links and [isDir] resolves
+     * one when it is opened.
+     */
     suspend fun list(dir: String): List<SftpEntry> = run { ch ->
+        var stats = 0
         ch.ls(dir).filterIsInstance<ChannelSftp.LsEntry>()
             .filter { it.filename != "." && it.filename != ".." && '/' !in it.filename && '\u0000' !in it.filename }
             .map { e ->
                 val path = join(dir, e.filename)
                 val a = e.attrs
-                // A symlink counts as a folder if what it points at is one.
-                val dirLike = a.isDir || (a.isLink && runCatching { ch.stat(path).isDir }.getOrDefault(false))
+                val dirLike = a.isDir || (a.isLink && stats++ < MAX_LINK_STATS && statIsDir(ch, path))
                 SftpEntry(e.filename, path, dirLike, a.isLink, a.size, a.mTime.toLong(), a.permissionsString.drop(1))
             }
             .sortedWith(compareByDescending<SftpEntry> { it.isDir }.thenBy { it.name.lowercase() })
     }
+
+    /** Whether [path], followed through symlinks, is a folder. False if it cannot be read. */
+    suspend fun isDir(path: String): Boolean = run { statIsDir(it, path) }
+
+    private fun statIsDir(ch: ChannelSftp, path: String) = runCatching { ch.stat(path).isDir }.getOrDefault(false)
 
     /** [shouldCancel] is polled as data moves; when it turns true the transfer stops and throws. */
     suspend fun download(path: String, out: OutputStream, shouldCancel: () -> Boolean = { false }, onProgress: (Long) -> Unit = {}) =
@@ -207,6 +217,8 @@ class SftpClient(private val ssh: SshClientManager, private val idleMs: Long = 6
     }
 
     companion object {
+        /** Symlinks resolved per listing; a folder of many links would otherwise cost a round trip for each. */
+        const val MAX_LINK_STATS = 32
         fun join(dir: String, name: String) = if (dir.endsWith("/")) dir + name else "$dir/$name"
         fun parent(path: String) = path.trimEnd('/').substringBeforeLast('/', "").ifEmpty { "/" }
     }

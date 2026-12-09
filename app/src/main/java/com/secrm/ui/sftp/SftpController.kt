@@ -17,6 +17,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -102,6 +104,8 @@ class SftpController(
     }
 
     companion object {
+        /** In-memory buffer between the two hosts in a cross-host paste. */
+        private const val PIPE_BYTES = 256 * 1024
         private const val PARTIAL_DIR = "sftp-partial"
         private const val PARTIAL_MAX_AGE_MS = 7 * 24 * 60 * 60_000L
 
@@ -128,6 +132,14 @@ class SftpController(
     } }
     fun up() { _state.value.path?.let { open(SftpClient.parent(it)) } }
     fun refresh() { _state.value.path?.let(::open) ?: goHome() }
+
+    /** Opens [e], a symlink the listing did not resolve: as a folder if it points at one, else [asFile]. */
+    fun openLink(e: SftpEntry, asFile: () -> Unit) {
+        scope.launch { if (runCatching { client.isDir(e.path) }.getOrDefault(false)) open(e.path) else asFile() }
+    }
+
+    /** A listing resolves only some symlinks (SftpClient.MAX_LINK_STATS), so an unresolved one is checked here. */
+    private suspend fun linkToFolder(on: SftpClient, e: SftpEntry) = e.isLink && (e.isDir || on.isDir(e.path))
 
     fun open(dir: String) {
         listing?.cancel()
@@ -217,25 +229,42 @@ class SftpController(
     /** Copies [e] from [src] into [dir] as [name], folders recursively, via a temporary file on the phone. */
     private suspend fun importEntry(src: SftpClient, e: SftpEntry, dir: String, name: String) {
         // A link to a folder is skipped: following it can loop back into the tree being copied.
-        if (e.isDir && e.isLink) return
+        if (linkToFolder(src, e)) return
         val to = SftpClient.join(dir, name)
         if (e.isDir) {
             runCatching { client.mkdir(to) } // already there is fine
             for (c in src.list(e.path)) { if (cancelRequested) return; importEntry(src, c, to, c.name) }
         } else {
             _state.update { it.copy(transfer = it.transfer?.copy(name = e.name, done = 0, total = e.size)) }
-            val tmp = java.io.File.createTempFile("xfer", null, app.cacheDir)
             try {
-                tmp.outputStream().use { src.download(e.path, it, { cancelRequested }) { n -> progress(n) } }
-                _state.update { it.copy(transfer = it.transfer?.copy(done = 0)) }
-                try {
-                    tmp.inputStream().use { client.upload(it, to, { cancelRequested }) { n -> progress(n) } }
-                } catch (t: Throwable) {
-                    client.removeQuietly(to) // a partial copy must not stay on the destination host
-                    throw t
-                }
-            } finally { tmp.delete() }
+                streamCopy(src, e.path, to)
+            } catch (t: Throwable) {
+                client.removeQuietly(to) // a partial copy must not stay on the destination host
+                throw t
+            }
         }
+    }
+
+    /**
+     * Streams [path] on [src] straight into [to] on this host through an in-memory pipe, so the phone's storage holds
+     * no copy and the two hosts transfer at the same time. The hosts differ (same-host paste copies on the host), so
+     * the two SFTP channels do not wait on each other.
+     */
+    private suspend fun streamCopy(src: SftpClient, path: String, to: String) = coroutineScope {
+        val input = java.io.PipedInputStream(PIPE_BYTES)
+        val output = java.io.PipedOutputStream(input)
+        val reading = async(Dispatchers.IO) {
+            // Closing the pipe on every exit ends the upload's read; a failed download is reported by await below.
+            output.use { src.download(path, it, { cancelRequested }) }
+        }
+        try {
+            input.use { client.upload(it, to, { cancelRequested }) { n -> progress(n) } }
+        } catch (t: Throwable) {
+            reading.cancel()
+            throw t
+        }
+        // A download that failed part way closed the pipe early: the upload ended short, so fail the copy.
+        reading.await()
     }
 
     // Transfers
@@ -284,28 +313,57 @@ class SftpController(
         val root = DocumentFile.fromTreeUri(app, folder) ?: return fail(IllegalStateException("Can't write to that folder"))
         val label = if (items.size == 1) items[0].name else "${items.size} items"
         transfer(Transfer(false, label, 0, 0, 1, 1)) { setProgress ->
-            withContext(Dispatchers.IO) { items.forEach { if (!cancelRequested) saveTo(it, root, setProgress) } }
+            withContext(Dispatchers.IO) { items.forEach { if (!cancelRequested) saveTo(it, root.uri, setProgress) } }
         }
         clearSelection()
     }
 
-    private suspend fun saveTo(e: SftpEntry, parent: DocumentFile, setProgress: (Long) -> Unit) {
+    /** [parent] is a folder document inside the picked tree. */
+    private suspend fun saveTo(e: SftpEntry, parent: Uri, setProgress: (Long) -> Unit) {
         // A link to a folder is skipped: following it can loop back into the tree being saved.
-        if (e.isDir && e.isLink) return
+        if (linkToFolder(client, e)) return
+        val resolver = app.contentResolver
         if (e.isDir) {
-            val d = parent.findFile(e.name)?.takeIf { it.isDirectory } ?: parent.createDirectory(e.name)
+            val d = childrenOf(parent).firstOrNull { it.isDir && it.name == e.name }?.uri
+                ?: DocumentsContract.createDocument(resolver, parent, DocumentsContract.Document.MIME_TYPE_DIR, e.name)
                 ?: error("Couldn't create ${e.name}")
             for (c in client.list(e.path)) { if (cancelRequested) return; saveTo(c, d, setProgress) }
         } else {
-            val f = parent.createFile("application/octet-stream", e.name) ?: error("Couldn't create ${e.name}")
+            val f = DocumentsContract.createDocument(resolver, parent, "application/octet-stream", e.name)
+                ?: error("Couldn't create ${e.name}")
             try {
-                app.contentResolver.openOutputStream(f.uri)!!.use { client.download(e.path, it, { cancelRequested }, setProgress) }
+                resolver.openOutputStream(f)!!.use { client.download(e.path, it, { cancelRequested }, setProgress) }
             } catch (t: Throwable) {
                 // Don't leave a truncated file in the folder the user picked.
-                f.delete()
+                runCatching { DocumentsContract.deleteDocument(resolver, f) }
                 throw t
             }
         }
+    }
+
+    /** One entry of a picked folder. */
+    private class DocChild(val uri: Uri, val name: String, val isDir: Boolean, val size: Long)
+
+    /**
+     * The children of [folder] (a document inside a picked tree), with name, type and size read in one provider query.
+     * DocumentFile asks the provider again for each property of each file.
+     */
+    private fun childrenOf(folder: Uri): List<DocChild> {
+        val query = DocumentsContract.buildChildDocumentsUriUsingTree(folder, DocumentsContract.getDocumentId(folder))
+        val cols = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_SIZE,
+        )
+        return app.contentResolver.query(query, cols, null, null, null)?.use { c ->
+            buildList {
+                while (c.moveToNext()) {
+                    val id = c.getString(0) ?: continue
+                    val name = c.getString(1) ?: continue
+                    add(DocChild(DocumentsContract.buildDocumentUriUsingTree(folder, id), name,
+                        c.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR, if (c.isNull(3)) 0L else c.getLong(3)))
+                }
+            }
+        }.orEmpty()
     }
 
     fun upload(uris: List<Uri>) {
@@ -365,17 +423,17 @@ class SftpController(
         // The folder gets a new name too, so its files cannot be mixed into one already there.
         val name = uniqueName(safeName(given), _state.value.entries.mapTo(HashSet()) { it.name })
         transfer(Transfer(true, name, 0, 0, 1, 1)) { _ ->
-            withContext(Dispatchers.IO) { putTree(root, dir, name) }
+            withContext(Dispatchers.IO) { putTree(DocChild(root.uri, given, isDir = true, size = 0), dir, name) }
         }
     }
 
-    private suspend fun putTree(src: DocumentFile, dir: String, name: String) {
+    private suspend fun putTree(src: DocChild, dir: String, name: String) {
         val remote = SftpClient.join(dir, name)
-        if (src.isDirectory) {
+        if (src.isDir) {
             runCatching { client.mkdir(remote) } // already there is fine
-            for (c in src.listFiles()) { if (cancelRequested) return; putTree(c, remote, safeName(c.name ?: continue)) }
+            for (c in childrenOf(src.uri)) { if (cancelRequested) return; putTree(c, remote, safeName(c.name)) }
         } else {
-            _state.update { it.copy(transfer = it.transfer?.copy(name = name, done = 0, total = src.length())) }
+            _state.update { it.copy(transfer = it.transfer?.copy(name = name, done = 0, total = src.size)) }
             try {
                 app.contentResolver.openInputStream(src.uri)!!.use { client.upload(it, remote, { cancelRequested }) { n -> progress(n) } }
             } catch (t: Throwable) {

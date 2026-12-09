@@ -1,6 +1,6 @@
 # HANDOFF.md
 
-Handoff notes for the next agent or model working on SecureRemote (Claude, Grok, Codex or anyone else). It should be enough to pick up cold. Read `AGENTS.md` first: it is the detailed map of the tree, the security rules, and CI. This file covers what was done, where things stand, the ordered to-do list, open decisions, and how to build and release. **Last updated: 2026-12-09 11:35 Z** (base `main` `fa4203e`).
+Handoff notes for the next agent or model working on SecureRemote (Claude, Grok, Codex or anyone else). It should be enough to pick up cold. Read `AGENTS.md` first: it is the detailed map of the tree, the security rules, and CI. This file covers what was done, where things stand, the ordered to-do list, open decisions, and how to build and release. **Last updated: 2026-12-09 ≈12:30 Z** (base `main` `e26c1a7`).
 
 **Keep this file and `AGENTS.md` current after every piece of work**, in the same change. That is a standing instruction from the owner.
 
@@ -26,6 +26,7 @@ Timestamps are UTC. Exact ones come from GitHub (PR merge times, commit dates). 
 | 2026-12-09 ≈00:30 Z | #95 `2fe257f` | Cleanup of #93/#94: dead-link poll off by default (only `HostSessions` turns it on), `SshTools.register` takes a client factory, `McpAuth` has one remote check (`clientOf`), typed `bitwardenRemoved`. |
 | 2026-12-09 00:18 Z | branch `claude/repo-simplify` (not merged) | Repo-wide cleanup (`/simplify`): shared `authFor`, `shellQuote`, `Bytes.kt` hex/hash/token helpers, `localIpv4Addresses`/`isPrivateIpv4`, `copyToClipboard`, `ensureChannel`; dropped unused SSH state, legacy `ssh.*` accessors and `Tunnel.State.Failed.details`; provider queries off the main thread on upload; the IME and SFTP selection no longer recompose per frame/progress tick; `ssh.download` scans only its own files. |
 | 2026-12-09 ≈11:45 Z | #97 | Gradle wrapper pinned to 9.7.1 (`distributionSha256Sum` checked against services.gradle.org); CI calls `./gradlew` and `setup-gradle` only caches. Verified: `./gradlew clean testDebugUnitTest assembleDebug` passes on the Builds environment (JDK 17), 143 unit tests. Owner request via Dispatcher. |
+| 2026-12-09 ≈12:30 Z | branch `claude/todo6-fixes` (not merged) | To-do 6, all items, at the owner's request. Unit tests pass locally (`./gradlew testDebugUnitTest assembleDebug`). |
 
 What #92 changed. The review behind it was sent ≈2026-12-04 16:25 Z; PR opened 2026-12-04 17:25 Z.
 
@@ -98,13 +99,14 @@ The C3X is a saved host whose sshd uses `ClientAliveInterval 10`, so its session
 
 Done: #94 version scheme (merged 2026-12-07 14:48 Z); installed build confirmed on the phone (2026-12-07 ≈16:15 Z).
 
-6. **Findings from the repo-wide review that change behaviour** (found 2026-12-09; not done, they need a decision or are bugs):
-   - *Bug:* `HostSessions.scanKey` builds its routes with `listOfNotNull(null, conn.fallbackVia)`, which drops the direct route, and it ignores `orderRoutes`. A first connect to a direct host with no fallback scans nothing. *Done when:* `scanKey` uses the same route order as `connectSaved` and a unit test covers a direct-only host.
-   - Rotating the static bearer (Settings → Rotate token) does not call `mcpSessions.closeAll()`, unlike OAuth disconnect and agent revoke; an agent's port forwards survive up to 30 min. *Done when:* every credential revocation closes pooled MCP sessions from one place.
-   - `JobStore` and `SnippetStore` read leniently (`list()` swallows a parse error) and write from that list, so a corrupt blob is replaced by `[new]`. *Done when:* writes use a strict read like `ConnectionRepository.readStrict`.
-   - Writes while the keystore is lost are dropped silently (`EncryptedConfigStore.put`), so saves appear to succeed. *Done when:* writes report failure and the UI says so.
-   - The audit-log redaction patterns (`McpAuditLog`) and `Redact` have drifted (audit misses `passphrase`; `Redact` lacks the long-base64 rule).
-   - Larger efficiency items: SFTP `list()` stats each symlink in turn; `DocumentFile` costs one IPC per property on folder upload/download; jobs to the same host each open their own SSH session; cross-host paste goes through a temp file; per-request MCP auth decrypts and hashes the bearer more than once.
+6. **Findings from the repo-wide review** (found 2026-12-09) — *done on branch `claude/todo6-fixes`, owner started it 2026-12-09; needs a phone check after merge:*
+   - Done: `scanKey` uses `SavedConnection.routes()`, the same order as `connectSaved` (test: `NetworkRoutesTest.aDirectOnlyHostIsTriedDirect`).
+   - Done: every revocation (agent revoke, Disconnect, Rotate token, storage reset) goes through `SecureRemoteApp` and closes pooled MCP sessions.
+   - Done: jobs and snippets write through `StoredList`, which refuses to overwrite an unreadable value; the screens toast "Not saved" (test: `StoredListTest`).
+   - Done: `EncryptedConfigStore.put`/`remove` return false while the keystore is lost; `KeystoreRecoveryPrompt` reopens as "Change not saved".
+   - Done: one redaction list, `SecretText` in `core:domain`; audit adds the long-run rule, tool output does not (it would hide git SHAs) (test: `SecretTextTest`).
+   - Done: symlink stats capped at 32 per listing, the rest resolved on open (test: `SshIntegrationTest.listResolvesOnlySomeLinksAndIsDirResolvesTheRest`); one provider query per picked folder; jobs share a session per host; cross-host paste streams through a pipe; MCP auth hashes once and caches the agent list and static bearer.
+   - *Phone check, done when each holds:* Rotate token drops an agent's forwards at once; a folder upload and a "Save to folder" of a tree both complete; a cross-host paste of a large file completes and a cancel leaves no file on the destination; in a folder with more than 32 symlinks, a link to a folder past the first 32 still opens as a folder.
 
 ### Open questions and decisions waiting on the owner
 

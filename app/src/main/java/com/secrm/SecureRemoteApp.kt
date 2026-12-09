@@ -62,11 +62,19 @@ class SecureRemoteApp : Application() {
     fun revokeAgent(id: String) = revoking { agents.revoke(id) }
     fun disconnectAiClients() = revoking { oauth.revokeAll() }
     /** Replaces the static remote bearer and returns the new one. */
-    fun rotateMcpBearer(): String = revoking { McpServerService.newSecret().also { config.mcpBearerToken = it } }
+    fun rotateMcpBearer(): String = revoking { McpServerService.newSecret().also { config.mcpBearerToken = it; bearer = null } }
+
+    // The static remote bearer, decrypted once instead of on every MCP request. Every change in this process
+    // (rotate, reset, the service's first start) clears it.
+    @Volatile private var bearer: String? = null
+    val mcpBearer: String? get() = bearer ?: config.mcpBearerToken?.takeIf { it.isNotEmpty() }?.also { bearer = it }
+    fun forgetMcpBearer() { bearer = null }
     /** Wipes the unreadable store (every token and grant with it). */
     fun resetStorage() = revoking {
         oauth.revokeAll()
         config.resetStorage()
+        agents.reload()
+        bearer = null
         // The tunnel's cached "has config" flag and key must go too; the saved config it refers to is gone.
         wireguard.forget()
     }

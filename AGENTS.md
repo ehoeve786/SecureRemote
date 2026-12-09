@@ -56,6 +56,7 @@ Android application, namespace and `applicationId` `com.secrm`. Sources under `a
 | `data/AgentTokens.kt` | Named MCP bearer tokens; only SHA-256 is stored. |
 | `data/SnippetStore.kt` | Reusable commands. Terminal inserts them; MCP can run them by name. |
 | `data/JobStore.kt` | Scheduled commands (health checks). |
+| `data/StoredList.kt` | JSON list under one store key, used by jobs and snippets. Lenient `list()` for display; `update` reads strictly and returns false (writes nothing) when the stored value is unreadable or the store refused the write. Test: `StoredListTest`. |
 | `data/McpPrefs.kt` | Idle timeout, stop-on-screen-off, app-open resume (`autoStart`), and start-on-boot. Plain SharedPreferences (`mcp`), not secrets. |
 | `data/UiPrefs.kt` | Theme, dynamic color, allow-screenshots. Plain SharedPreferences. |
 | `data/TunnelProxy.kt` | JSch `Proxy` over a Go tunnel `Conn`. |
@@ -96,11 +97,11 @@ Each module has its own `build.gradle.kts`. Kotlin sources use the path `src/mai
 | `core/design` | `Theme.kt` (`SecrmTheme`, `Palette`, `GlassCard`, `PillButton`), `Components.kt` (`StatusPill`, `SectionHeader`, `Tag`), `Icons.kt` (`SecrmIcons`). The README calls this Aurora. On-disk path is `src/main/kotlin/com/secrm/core/design/`, but the package and namespace are `com.secrm.design`. No tests. |
 | `core/security` | `EncryptedConfigStore.kt` only. Instrumented test: `src/androidTest/.../EncryptedConfigStoreTest.kt` (needs Android Keystore). No JVM unit test. |
 | `core/ssh` | `SshClientManager.kt` (connect, exec, PTY, forwards, host-key scan, `rediscover`), `SshAuth.kt` (password or PEM), `SftpClient.kt`, `Shell.kt` (`shellQuote`, the one POSIX quoting rule; SFTP copy, MCP tools, snippets and the Files → Terminal `cd` use it), `LocalNetwork.kt` (`isPrivateIpv4`, `localIpv4Addresses`). Unit test: `src/test/.../SshIntegrationTest.kt` (in-process Apache SSHD). |
-| `core/domain` | `Tool.kt` (`ToolSpec`, `ToolResult`, `CallDispatcher`, `Session`), `ActionSignature.kt`, `Bytes.kt` (`toHex`, `hexToBytes`, `sha256`, `sha256Hex`, `randomHex`, `constantTimeEquals`; use these for tokens, ids and hashes rather than inline `%02x` / `MessageDigest`). Tests: `CallDispatcherTest.kt`, `ActionSignatureTest.kt`, `BytesTest.kt`. |
-| `core/ssh-tools` | `SshTools.kt` (MCP tool handlers), `SavedConnections.kt` (`SavedConnection`, `authFor` — the one place a saved connection becomes `SshAuth` — and `connectSaved`), `SavedKey.kt`, `Snippets.kt` (placeholders), `McpSessionPool.kt`, `NetworkRoutes.kt`, `Redact.kt`. Tests: `SshToolsTest`, `McpToolsTest`, `SnippetsTest`, `NetworkRoutesTest`, `RouteMemoryTest`, `RedactTest`. |
+| `core/domain` | `Tool.kt` (`ToolSpec`, `ToolResult`, `CallDispatcher`, `Session`), `ActionSignature.kt`, `Bytes.kt` (`toHex`, `hexToBytes`, `sha256`, `sha256Hex`, `randomHex`, `constantTimeEquals`; use these for tokens, ids and hashes rather than inline `%02x` / `MessageDigest`), `SecretText.kt` (the one list of credential patterns: `scrub` for tool output, `scrubForAudit` adds 40+ char base64/hex runs). Tests: `CallDispatcherTest.kt`, `ActionSignatureTest.kt`, `BytesTest.kt`, `SecretTextTest.kt`. |
+| `core/ssh-tools` | `SshTools.kt` (MCP tool handlers), `SavedConnections.kt` (`SavedConnection`, `authFor` — the one place a saved connection becomes `SshAuth` — `routes()`, the route order shared by `connectSaved` and `HostSessions.scanKey`, and `connectSaved`), `SavedKey.kt`, `Snippets.kt` (placeholders), `McpSessionPool.kt`, `NetworkRoutes.kt`, `Redact.kt`. Tests: `SshToolsTest`, `McpToolsTest`, `SnippetsTest`, `NetworkRoutesTest`, `RouteMemoryTest`, `RedactTest`. |
 | `core/server-mcp` | `McpProtocol.kt` only. Test: `McpProtocolTest.kt`. |
 | `core/server-http` | `McpHttpServer.kt`, `McpAuth.kt`, `McpOAuth.kt`, `OAuthRoutes.kt` (discovery, register, authorize, token, rate limits). Tests: `McpServerIntegrationTest`, `McpAuthTest`, `McpOAuthTest`, `RateLimitTest`, `ClientRateLimitsTest`. |
-| `core/mcp` | `Audit.kt` (`AuditEntry`, `McpAuditLog`). No tests. |
+| `core/mcp` | `Audit.kt` (`AuditEntry`, `McpAuditLog`; scrubs with `SecretText.scrubForAudit`). Depends on `:core:domain`. No tests. |
 | `core/tunnel` | `Tunnel.kt` (shared start/stop/status), `TailscaleTunnel.kt` (embedded tsnet, Funnel to port 7824), `WireGuardTunnel.kt` (userspace, no `VpnService`). Depends on `:core:gonet`. No tests. |
 | `core/gonet` | gomobile Android library. `go/` is module `secrm/srnet`: `node.go` (tsnet node and Funnel), `wg.go` / `wgconfig.go` (userspace WireGuard), `proxy.go` (reverse proxy onto the MCP remote port), `conn.go` (TCP `Conn` for Kotlin), `interfaces.go` (Android netlink workaround), `cert_android.go` (Tailscale LocalAPI certs on Android), `ring.go` (in-memory log buffer), `tools.go` (tools-build import of `gomobile` bind), `internal/wgnetstack/tun.go`. Go tests: `proxy_test.go`, `ring_test.go`, `wgconfig_test.go`, `tun_test.go`. Generated bindings land in the build dir as `com.secrm.gonet.gen`, not in git. |
 | `core/terminal` | Two trees. `src/main/kotlin/com/secrm/core/terminal/TerminalBridge.kt` ties an `SshClientManager` to the emulator. `src/main/java/org/connectbot/terminal/` is vendored ConnectBot termlib (Compose `Terminal`, `TerminalEmulator`, `TerminalNative`, IME, selection, inline images, accessibility). Its `SensitiveClip.kt` is `copySensitive`, separate from `app/.../ui/SensitiveClip.kt`. `src/main/cpp/` is JNI (`Terminal.cpp`, `Terminal.h`, `CMakeLists.txt` project `cb_term`) plus vendored libvterm under `libvterm/` (MIT, see `libvterm/LICENSE`; its `t/` harness is not a Gradle test). `consumer-rules.pro` keeps the public terminal API and native methods. `src/main/res/values/strings.xml` is the library's strings. Unit test: `src/test/.../ImageDimensionsTest.kt`. Instrumented: `src/androidTest/.../TerminalThroughputTest.kt` and a small `AndroidManifest.xml`. NDK `arm64-v8a` only. |
@@ -120,7 +121,7 @@ Tools registered in `SshTools.register` (`core/ssh-tools/.../SshTools.kt`):
 
 Both flags default off. The owner turns them on per host in the host edit sheet. `allowMcpRediscover` ("Find host if its IP changed") is a separate opt-in and only applies to MCP connects; the owner's own app and the plugin rediscover by default.
 
-`CallDispatcher` audits every call, including unknown tool names. Audit redacts `command`, `password`, `secret`, `token`, `passphrase`, and snippet `variables` before write. `Redact` also scrubs PEM blocks, `password=`/`token=` assignments, and bearer values from tool output.
+`CallDispatcher` audits every call, including unknown tool names. Audit redacts `command`, `password`, `secret`, `token`, `passphrase`, and snippet `variables` before write. `Redact` scrubs the connection's own secrets, then `SecretText.scrub` (PEM blocks, `password=`/`passphrase=`/`token=` assignments, bearer values), from tool output. The audit log uses the same list plus long base64/hex runs (`scrubForAudit`); tool output keeps those because agents need git SHAs and checksums.
 
 ## How agents authenticate
 
@@ -145,7 +146,7 @@ Look-alike hosts are rejected. Each token stores that client name. Lines saved b
 3. Else the static remote bearer — `"mcp"`.
 4. Local port does not go through `clientOf`; the HTTP layer falls back to `"mcp"`.
 
-`AgentTokens` (`app/.../data/AgentTokens.kt`) stores only SHA-256 of each token in the encrypted store (`mcp.agent_tokens`). The plaintext is returned once from `create`. `revoke` keeps the row. `McpPrefs` is ordinary SharedPreferences (`mcp`): idle minutes (default 30, 0 = never), stop-on-screen-off, `autoStart` (app-open resume, default on), and `startOnBoot` (default off). It does not hold tokens.
+`AgentTokens` (`app/.../data/AgentTokens.kt`) stores only SHA-256 of each token in the encrypted store (`mcp.agent_tokens`). The plaintext is returned once from `create`. `revoke` keeps the row. The parsed list is cached in memory and updated on each write; MCP auth hashes the presented bearer once (`matchHash`, `McpOAuth.clientOfHash`) and compares the static bearer against `SecureRemoteApp.mcpBearer` (decrypted once, cleared on rotate and reset). `McpPrefs` is ordinary SharedPreferences (`mcp`): idle minutes (default 30, 0 = never), stop-on-screen-off, `autoStart` (app-open resume, default on), and `startOnBoot` (default off). It does not hold tokens.
 
 Settings copy for humans: start the server, connect Tailscale, turn on Public (Funnel), add the connector URL `https://<tailnet-name>/mcp` in Claude or Grok, then Pair AI client and enter the code.
 
@@ -153,7 +154,8 @@ Settings copy for humans: start the server, connect Tailscale, turn on Public (F
 
 ## Security — do not bypass
 
-- Credentials, connections, keys, snippets, jobs, agent-token hashes, OAuth token hashes, and both MCP tokens go through `EncryptedConfigStore` (`secrm_secure_prefs`). If `keystoreLost` is set, reads are empty and writes are dropped until the owner resets storage. Do not fall back to plain SharedPreferences.
+- Credentials, connections, keys, snippets, jobs, agent-token hashes, OAuth token hashes, and both MCP tokens go through `EncryptedConfigStore` (`secrm_secure_prefs`). If `keystoreLost` is set, reads are empty and writes are dropped until the owner resets storage; `put`/`remove` then return false and call `onWriteDropped`, which `SecureRemoteApp.droppedWrites` counts and `KeystoreRecoveryPrompt` turns into "Change not saved". Do not fall back to plain SharedPreferences.
+- Credential revocation goes through `SecureRemoteApp` (`revokeAgent`, `disconnectAiClients`, `rotateMcpBearer`, `resetStorage`), which always ends with `mcpSessions.closeAll()`. Add any new revocation there, not in a screen.
 - `UiPrefs.allowScreenshots` defaults off. `applyScreenshotPolicy` sets `FLAG_SECURE` on `MainActivity` and `LiveTerminalActivity`. Do not clear that flag except through the setting.
 - Clipboard of bearer tokens, terminal text, and Tailscale logs uses `copyToClipboard` / `sensitiveClip` (`IS_SENSITIVE`). Keep it on for secrets.
 - `Redact` and the audit redaction in `SecureRemoteApp.redacted` must stay on the path that agents and the log see. Do not log raw `command` args or PEM.
@@ -172,14 +174,14 @@ Every SSH session costs radio wake-ups, so sessions are kept short-lived where n
 - **Keepalive** is per host (`SavedConnection.keepaliveSeconds`, choices 5/15/30/60, default 15; `SshConfig.keepaliveMs`). About 45 s of missed probes end a session (`keepaliveCountMax`). Use 5 s only for servers that drop quiet clients fast (the C3X, `ClientAliveInterval 10`).
 - **Background**: `MainActivity` `onStop` calls `HostSessions.onBackground()`. That stops each session's 5 s dead-link poll (`SshClientManager.setWatchdog`) and, after 10 min, closes hosts with no port forward and no file transfer, re-checking busy ones each minute. `onStart` cancels it.
 - **Dead-link poll** is off by default on every `SshClientManager`. Only `HostSessions.connect` turns it on (`setWatchdog`), for the owner's on-screen hosts, and not while the app is in the background. MCP pool, job, plugin, and key-scan clients never poll. The pool checks `activeSession()` on each use and in its reaper, which also closes a dead session's forward listeners. `SshTools.register` takes a client factory (`SecureRemoteApp::newClient`) for the pool.
-- **SFTP** opens its own SSH session (`openAuxSession`). `SftpClient` closes it after 60 s with no call and reopens on the next one.
+- **SFTP** opens its own SSH session (`openAuxSession`). `SftpClient` closes it after 60 s with no call and reopens on the next one. A listing resolves at most `SftpClient.MAX_LINK_STATS` (32) symlinks, one round trip each; an unresolved link is checked with `isDir` when opened (`SftpController.openLink`) or copied. Folder upload/download reads each picked folder in one provider query (`SftpController.childrenOf`), not one per file property. Cross-host paste streams through a 256 KB in-memory pipe (`streamCopy`); nothing is written to the phone's storage.
 - **MCP forwards**: `McpSessionPool` closes a session kept for its forwards once no forward has had a client for 30 min (`SshClientManager.forwardsIdleMs`).
 - **MCP autostart**: `McpServerService.resume` (app open, fresh start only) starts the server only if Tailscale is on and `McpPrefs.autoStart` is set. The owner's Start sets it; the owner's Stop, the idle timeout, and screen-off clear it. Start-on-boot is a different flag; see below.
 - **MCP idle timeout**: `McpServerService.startIdleWatch` sleeps until the deadline (`IdleWatch.leftMs`) and does not wake at all when the timeout is 0. It re-arms when `McpPrefs.idleMinutes` changes.
 - **Tunnel status poll**: an Up tunnel is polled every 60 s, or every 5 s while Settings is open and the app is on screen (`Tunnel.watchClosely`, from a `LifecycleStartEffect`). The Settings poll of connected OAuth clients (2 s) is bound to STARTED the same way. Polls on a screen should stop with the activity, not only with the composition.
 - **SFTP progress** reaches the UI state about ten times a second, and always for the last byte (`ProgressGate` in `SftpController.kt`).
 - **Per-call store reads**: `ConnectionRepository.readStrict` parses the saved hosts once per read. The Bitwarden cleanup in `SecureRemoteApp.onCreate` runs once (`EncryptedConfigStore.bitwardenRemoved`, key `bw.removed`). `McpAuditLog.tail` reads the rotated file only when the current one is shorter than the tail.
-- **Jobs**: the worker period is the shortest job interval (minimum 15 min), with 5 min slack on "due".
+- **Jobs**: the worker period is the shortest job interval (minimum 15 min), with 5 min slack on "due". Due jobs on the same host share one SSH session (`JobWorker.runOnHost`).
 - **Native terminal memory**: `TerminalBridge.close()` stops its threads, drops buffered output, and frees the libvterm terminal. It runs on host close/replace and when `LiveTerminalActivity` is destroyed. The vendored `TerminalEmulator` gained `close()`, and `TerminalNative` calls after close return a neutral value instead of throwing, so a late UI call cannot crash.
 - **SFTP partial downloads** in `cacheDir/sftp-partial` older than 7 days are deleted at app start (`SftpController.prunePartials`). `SftpController.close()` runs on host close.
 
@@ -230,6 +232,7 @@ Removing either step will fail the instrumented job again on stock runners. The 
 
 Squash-merge subjects, newest first. Do not treat this as a changelog.
 
+- *(branch `claude/todo6-fixes`, unmerged)* HANDOFF to-do 6: scan uses the connect route order; one revocation path closes MCP sessions; strict jobs/snippets writes; dropped writes reported; shared redaction list; jobs share a session per host; cached token checks; capped symlink stats; one provider query per folder; streamed cross-host paste.
 - **#97** — Gradle wrapper 9.7.1 (checksum-pinned); CI calls `./gradlew`.
 - **#88** `8b9a216` — Grok may connect (redirect URI + trailing slash). Connected clients are named Claude or Grok from the redirect URI, including across refresh. Older stored tokens stay Claude.
 - **#89** `5b7ec5e` — emulator disk-space fix above.
@@ -247,7 +250,7 @@ Squash-merge subjects, newest first. Do not treat this as a changelog.
 - Commits and PR titles are short, plain, and accurate, like the squash subjects above. No conventional-commit prefix.
 - Kotlin official style (`gradle.properties`). New UI goes under `app/src/main/java/com/secrm/ui/<area>/`.
 - New MCP tools: add a `ToolSpec` + handler in `SshTools.register`, route through `onConnection` so the exec/read flag and redaction apply, and cover them in `core/ssh-tools/src/test`.
-- Unit tests: `core/*/src/test`, plus `app/src/test` for MCP prefs, the boot-start action filter, the idle deadline, and the SFTP progress gate. JVM tests cover OAuth, auth, the HTTP server, protocol mapping, SSH/SFTP against Apache SSHD, routes, and redact. `./gradlew testDebugUnitTest`.
+- Unit tests: `core/*/src/test`, plus `app/src/test` for MCP prefs, the boot-start action filter, the idle deadline, the SFTP progress gate, and `StoredList`. JVM tests cover OAuth, auth, the HTTP server, protocol mapping, SSH/SFTP against Apache SSHD, routes, and redact. `./gradlew testDebugUnitTest`.
 - Instrumented tests: `core/security/src/androidTest` (`EncryptedConfigStore`, needs Android Keystore) and `core/terminal/src/androidTest` (`TerminalThroughput`). They are not part of the unit-test step.
 - `core:gonet` changes need `go test` in `core/gonet/go`. Do not add a second Go runtime.
 - `.cxx/` is gitignored native build output. So are `*.keystore`, `*.jks`, and `signing.jks`.

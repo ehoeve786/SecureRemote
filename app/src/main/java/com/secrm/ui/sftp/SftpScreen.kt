@@ -199,6 +199,7 @@ private fun FilesContent(controller: SftpController, target: String, clip: Clip?
                                             when {
                                                 selecting -> controller.toggle(e)
                                                 e.isDir -> controller.open(e.path)
+                                                e.isLink -> controller.openLink(e) { sheet = e }
                                                 else -> sheet = e
                                             }
                                         },
