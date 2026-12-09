@@ -18,7 +18,7 @@ Update this section when a path is added, moved, or removed. App unit tests live
 
 | Path | What it is |
 | --- | --- |
-| `settings.gradle.kts` | Root name `SecureRemoteManager`. Includes `:app` and every `:core:*` module. Repos: Google, Maven Central, jitpack (JSch). |
+| `settings.gradle.kts` | Root name `SecureRemoteManager`. Includes `:app` and every `:core:*` module. Repos: Google, Google's Maven Central mirror (`maven-central.storage-download.googleapis.com`, first because Maven Central rate-limits CI with HTTP 429), Maven Central as fallback, jitpack (JSch). |
 | `build.gradle.kts` | Plugin versions only, `apply false`: Android Gradle Plugin 9.3.2, Compose and serialization 2.3.21. |
 | `gradlew`, `gradlew.bat`, `gradle/wrapper/` | Gradle wrapper, Gradle 9.7.1 `-bin`, checksum-pinned. Change the version with `./gradlew wrapper --gradle-version <v> --gradle-distribution-sha256-sum <sum>`. |
 | `gradle.properties` | JVM args, AndroidX, official Kotlin style, `compileSdk` 37 suppression. |

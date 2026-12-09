@@ -1,10 +1,21 @@
+// Google's mirror of Maven Central comes first: Maven Central itself rate-limits CI runners (HTTP 429).
+// Maven Central stays as the fallback for anything the mirror lacks.
 pluginManagement {
-    repositories { google(); mavenCentral(); gradlePluginPortal() }
+    repositories {
+        google()
+        maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
+        mavenCentral()
+        gradlePluginPortal()
+    }
 }
+val centralMirror = "https://maven-central.storage-download.googleapis.com/maven2/"
+
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
-        google(); mavenCentral()
+        google()
+        maven { url = uri(centralMirror) }
+        mavenCentral()
         maven { url = uri("https://jitpack.io") }
     }
 }
