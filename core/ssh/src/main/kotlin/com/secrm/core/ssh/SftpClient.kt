@@ -22,7 +22,17 @@ import java.io.OutputStream
 
 /** A cross-host copy failed; [side] is "reading the source" or "writing the destination", [bytes] how far it got. */
 class SftpStreamException(val side: String, val bytes: Long, cause: Throwable) :
-    IOException("Copy failed $side after $bytes bytes: ${cause.message ?: cause}", cause)
+    IOException("Copy failed $side after ${SftpClient.sizeText(bytes)} of this try: ${cause.message ?: cause}", cause)
+
+/**
+ * A transfer that stopped making progress: [held] bytes of [size] (-1 if unknown) reached the destination in [tries]
+ * attempts. What was copied is kept, so the transfer can resume from it.
+ */
+class TransferIncomplete(val held: Long, val size: Long, val tries: Int, cause: Throwable) : IOException(
+    "Stopped at " + (if (size >= 0) "${SftpClient.sizeText(held)} of ${SftpClient.sizeText(size)}" else SftpClient.sizeText(held)) +
+        " after $tries ${if (tries == 1) "try" else "tries"}: ${cause.message ?: cause}",
+    cause,
+)
 
 data class SftpEntry(
     val name: String,
@@ -270,8 +280,14 @@ class SftpClient(private val ssh: SshClientManager, private val idleMs: Long = 6
             consume = { input -> dst.upload(input, to, shouldCancel, onProgress) },
         )
 
-        /** Attempts per transfer: the first one plus up to four resumes after a lost connection. */
-        const val TRANSFER_TRIES = 5
+        /** A transfer gives up after this many failed attempts in a row that added nothing to the destination. */
+        const val STALL_LIMIT = 3
+
+        /** Longest wait between attempts. */
+        const val MAX_BACKOFF_MS = 30_000L
+
+        /** Wait before the next attempt: 1 s after an attempt that made progress, then 2, 4, 8 … s, at most 30 s. */
+        fun backoffMs(stalls: Int): Long = minOf(MAX_BACKOFF_MS, 1_000L shl stalls.coerceIn(0, 15))
 
         /**
          * Whether a failed transfer is worth resuming: a lost or reset connection is; a cancel, a missing file or a
@@ -288,47 +304,69 @@ class SftpClient(private val ssh: SshClientManager, private val idleMs: Long = 6
         }
 
         /**
-         * Runs [attempt] (numbered from 0) until it succeeds, up to [tries] attempts in all. Only a [retryable] failure is
-         * tried again, after [backoffMs] (1, 2, 4, 8 s); each attempt resumes from what the earlier ones left.
+         * Runs [attempt] (numbered from 0) until it succeeds. A [retryable] failure is tried again for as long as
+         * attempts keep moving [held] (bytes the destination holds) forward; after [stallLimit] failed attempts in a
+         * row that added nothing, it gives up with [TransferIncomplete]. Each attempt resumes from what the earlier
+         * ones left. [size] is the full size, for the message (-1 if unknown).
          */
         suspend fun <T> retrying(
-            tries: Int = TRANSFER_TRIES,
             shouldCancel: () -> Boolean = { false },
             onRetry: (attempt: Int, cause: Throwable) -> Unit = { _, _ -> },
-            backoffMs: (Int) -> Long = { 1_000L shl (it - 1) },
+            held: suspend () -> Long = { -1L },
+            size: Long = -1L,
+            stallLimit: Int = STALL_LIMIT,
+            backoffMs: (stalls: Int) -> Long = ::backoffMs,
             attempt: suspend (Int) -> T,
         ): T {
+            suspend fun measure() = runCatching { held() }.getOrDefault(-1L)
+            var best = measure().coerceAtLeast(0L)
             var n = 0
+            var stalls = 0
             while (true) {
                 try {
                     return attempt(n)
                 } catch (t: Throwable) {
-                    if (shouldCancel() || ++n >= tries || !retryable(t)) throw t
+                    if (shouldCancel() || !retryable(t)) throw t
+                    n++
+                    val now = measure()
+                    if (now > best) { best = now; stalls = 0 } else stalls++
+                    if (stalls >= stallLimit) throw TransferIncomplete(best, size, n, t)
                     onRetry(n, t)
-                    kotlinx.coroutines.delay(backoffMs(n))
+                    kotlinx.coroutines.delay(backoffMs(stalls))
                 }
             }
         }
 
         /**
          * [stream] that survives a lost connection: each retry continues from what [to] already holds (downloading
-         * [path] from that offset and appending to [to]), up to [tries] attempts, and the copy counts only once [to]
-         * holds [size] bytes. SFTP servers apply writes in order, so what [to] holds is always a prefix of [path].
+         * [path] from that offset and appending to [to]), for as long as retries make progress (see [retrying]), and the
+         * copy counts only once [to] holds [size] bytes. SFTP servers apply writes in order, so what [to] holds is always
+         * a prefix of [path]. With [resume], the first attempt also continues a partial copy left by an earlier run; one
+         * larger than [size] is not a prefix and starts over.
          */
         suspend fun streamResuming(
             src: SftpClient, path: String, dst: SftpClient, to: String, size: Long,
             shouldCancel: () -> Boolean = { false }, onProgress: (Long) -> Unit = {},
             onRetry: (attempt: Int, cause: Throwable) -> Unit = { _, _ -> },
-            tries: Int = TRANSFER_TRIES, backoffMs: (Int) -> Long = { 1_000L shl (it - 1) },
-        ) = retrying(tries, shouldCancel, onRetry, backoffMs) { n ->
-            val from = if (n == 0) 0L else dst.sizeOf(to).coerceIn(0L, size)
-            if (n == 0 || from < size) pipe(
+            resume: Boolean = false,
+            stallLimit: Int = STALL_LIMIT, backoffMs: (Int) -> Long = ::backoffMs,
+        ) = retrying(shouldCancel, onRetry, held = { dst.sizeOf(to) }, size = size, stallLimit = stallLimit, backoffMs = backoffMs) { n ->
+            val from = if (n == 0 && !resume) 0L else dst.sizeOf(to).takeIf { it in 0..size } ?: 0L
+            if (from < size || size == 0L) pipe(
                 produce = { out -> src.downloadFrom(path, out, from, shouldCancel) },
                 consume = { input -> dst.uploadPart(input, to, from, shouldCancel) { b -> onProgress(from + b) } },
             )
             if (shouldCancel()) return@retrying
             val got = dst.sizeOf(to)
             if (got != size) throw IOException("Copy holds $got of $size bytes")
+        }
+
+        /** "107.3 MB": the sizes the Files tab shows. */
+        fun sizeText(b: Long): String = when {
+            b >= 1L shl 30 -> "%.1f GB".format(java.util.Locale.US, b / (1L shl 30).toDouble())
+            b >= 1L shl 20 -> "%.1f MB".format(java.util.Locale.US, b / (1L shl 20).toDouble())
+            b >= 1L shl 10 -> "%.1f KB".format(java.util.Locale.US, b / 1024.0)
+            else -> "$b B"
         }
 
         /**
