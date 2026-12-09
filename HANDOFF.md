@@ -115,7 +115,7 @@ Done: #94 version scheme (merged 2026-12-07 14:48 Z); installed build confirmed 
      6. Pending. Folder upload and Save to folder [Owner + PP]: both complete; file counts match (`find <dir> -type f | wc -l` vs `files.list`).
      7. Pending. Cross-host paste [Owner + PP]: a 100 MB+ file pasted from host A to host B has the same `sha256sum`; a cancel half way leaves no file on B.
      8. **Passed.** Symlinks past 32 [PP + Owner]: on the Proxmox host, `/tmp/lt` with 40 links to `/tmp/lt/t`. Files showed 32 links (`l9`–`l40`) and `t` as folders, `l1`–`l8` as links; tapping `l1` opened it as a folder (`hello.txt`), not the file sheet. Test folder removed.
-     9. Pending. Audit redaction [PP + Owner]: an MCP `ssh.exec` shows no command text on the Audit screen; tool output still shows git-SHA-like strings.
+     9. **Passed** (≈17:33 Z). Audit redaction [PP + Owner]: `ssh.exec` `echo passphrase=abc123` on Proxmox shows in Settings → Audit as `{"command":"[redacted 24 chars]","connection":"Proxmox"}`; every other `ssh.exec` entry is redacted the same way and `ssh.list_connections` has no args. The tool output came back as `passphrase=[REDACTED]` (`SecretText.scrub`).
      - Not checkable without wiping data: "Change not saved" when the keystore is lost. Logs for a failure: `adb logcat -s McpServerService SftpController JobWorker EncryptedConfigStore`.
 
 ### Open questions and decisions waiting on the owner
