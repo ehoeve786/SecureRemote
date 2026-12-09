@@ -10,7 +10,11 @@ status=0
 # Benchmark numbers are logged as BENCH lines; surface them as annotations on the run.
 "$adb" logcat -d -s TerminalBench:I | grep -o 'BENCH.*' | sed 's/^/::notice::/' || true
 
-"$adb" install -r -t -g test-apks/app-debug.apk && "$adb" install -r -t test-apks/app-debug-androidTest.apk || status=1
+# download-artifact drops the common path prefix, so look the APKs up by name.
+app_apk=$(find test-apks -name app-debug.apk | head -1)
+test_apk=$(find test-apks -name app-debug-androidTest.apk | head -1)
+echo "APKs: ${app_apk:-missing} ${test_apk:-missing}"
+"$adb" install -r -t -g "$app_apk" && "$adb" install -r -t "$test_apk" || status=1
 
 run_app_tests() {
   "$adb" logcat -c || true

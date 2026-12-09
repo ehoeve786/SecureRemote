@@ -27,10 +27,20 @@ class EncryptedConfigStoreTest {
 
     @Test fun valuesAndKeyNamesAreNotStoredInPlaintext() {
         EncryptedConfigStore(context).put("mcp.oauth", "SECRET-OAUTH-STATE")
-        val onDisk = prefsFile.readText()
+        val onDisk = writtenPrefs()
         assertTrue("prefs file should exist", onDisk.isNotEmpty())
         assertTrue("value leaked to disk", !onDisk.contains("SECRET-OAUTH-STATE"))
         assertTrue("key name leaked to disk", !onDisk.contains("mcp.oauth"))
+    }
+
+    /** The store writes with apply(), which reaches disk asynchronously; wait up to 5 s for it. */
+    private fun writtenPrefs(): String {
+        val until = System.currentTimeMillis() + 5_000
+        while (true) {
+            val text = if (prefsFile.exists()) prefsFile.readText() else ""
+            if (text.contains("</map>") || System.currentTimeMillis() > until) return text
+            Thread.sleep(50)
+        }
     }
 
     @Test fun removeDeletesTheValue() {
