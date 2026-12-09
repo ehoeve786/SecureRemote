@@ -62,4 +62,23 @@ class SftpPipeTest {
         SftpClient.pipe(produce = { it.write(data) }, consume = { it.copyTo(got) })
         assertArrayEquals(data, got.toByteArray())
     }
+
+    @Test fun aCopyThatStopsMovingIsBrokenOffInsteadOfHanging() = runBlocking {
+        val released = java.util.concurrent.CountDownLatch(1)
+        var stalls = 0
+        val started = System.nanoTime()
+        val err = runCatching {
+            SftpClient.pipe(
+                // Writes a little, then blocks the way a JSch call on a stuck channel does, until the stall breaks it.
+                produce = { out -> out.write(ByteArray(1024)); out.flush(); released.await() },
+                consume = { input -> input.readBytes() },
+                stallMs = 1_500,
+                onStall = { stalls++; released.countDown() },
+            )
+        }.exceptionOrNull()
+        val tookMs = (System.nanoTime() - started) / 1_000_000
+        assertEquals(1, stalls)
+        assertTrue("took $tookMs ms", tookMs in 1_400..10_000)
+        assertTrue("got ${err?.message}", err is SftpStreamException && err.message!!.contains("no data moved for 1 s"))
+    }
 }

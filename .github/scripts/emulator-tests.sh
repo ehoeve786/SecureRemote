@@ -22,7 +22,8 @@ run_app_tests() {
     -e sshHost 10.0.2.2 -e sshPortA 2222 -e sshPortB 22230 -e sshUser tester -e sshPassword secrm-test \
     -e toxiproxy http://10.0.2.2:8474 \
     com.secrm.test/androidx.test.runner.AndroidJUnitRunner | tee app-tests.txt
-  ! grep -qE 'FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed|INSTRUMENTATION_CODE: -1$' app-tests.txt &&
+  # INSTRUMENTATION_CODE: -1 is RESULT_OK, not a failure.
+  ! grep -qE 'FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed' app-tests.txt &&
     grep -q 'OK (' app-tests.txt
 }
 if ! run_app_tests; then
