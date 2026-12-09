@@ -1,6 +1,6 @@
 # HANDOFF.md
 
-Handoff notes for the next agent or model working on SecureRemote (Claude, Grok, Codex or anyone else). It should be enough to pick up cold. Read `AGENTS.md` first: it is the detailed map of the tree, the security rules, and CI. This file covers what was done, where things stand, the ordered to-do list, open decisions, and how to build and release. **Last updated: 2026-12-09 ≈11:50 Z** (base `main` `e26c1a7`).
+Handoff notes for the next agent or model working on SecureRemote (Claude, Grok, Codex or anyone else). It should be enough to pick up cold. Read `AGENTS.md` first: it is the detailed map of the tree, the security rules, and CI. This file covers what was done, where things stand, the ordered to-do list, open decisions, and how to build and release. **Last updated: 2026-12-09 ≈17:35 Z** (base `main` `c12b4cc`).
 
 **Keep this file and `AGENTS.md` current after every piece of work**, in the same change. That is a standing instruction from the owner.
 
@@ -40,9 +40,9 @@ What #92 changed. The review behind it was sent ≈2026-12-04 16:25 Z; PR opened
 
 ### Current state
 
-- `main` CI is green (build, instrumented, publish) through run 471 (`13c8898`).
-- **On the phone:** `1.0.462-228e175` (versionCode 462), confirmed on the device ≈2026-12-07 16:15 Z (Dispatcher readback, and `cmd package list packages --show-versioncode com.secrm` → 462). Code is the same as #94. To check again: Settings → About shows `versionName`, or `adb shell cmd package list packages --show-versioncode com.secrm` gives the versionCode (= CI run number).
-- **Latest APK** at `https://github.com/ehoeve786/SecureRemote/releases/download/latest/SecureRemote.apk` is from the newest `main` build. Builds 459 onward have the same app code (`96cf470`, #94); later commits change only `HANDOFF.md` and `AGENTS.md`. So any build ≥ 459 is current, and reinstalling a later one changes nothing.
+- `main` CI is green (build, instrumented, publish) through run 489 (`c12b4cc`, #98).
+- **On the phone:** `1.0.489-c12b4cc` (versionCode 489, `main` after #97 and #98), confirmed ≈2026-12-09 17:30 Z (Dispatcher, PocketPilot `app_list`). To check again: Settings → About shows `versionName`, or `adb shell cmd package list packages --show-versioncode com.secrm` gives the versionCode (= CI run number).
+- **Latest APK** at `https://github.com/ehoeve786/SecureRemote/releases/download/latest/SecureRemote.apk` is from the newest `main` build. Build 489 (`c12b4cc`, #98) is the current app code; a later build that changes only `HANDOFF.md` and `AGENTS.md` changes nothing on the phone.
 - **Version scheme (#94):** `versionName` = `1.0.<GITHUB_RUN_NUMBER>-<first 7 of GITHUB_SHA>`, `versionCode` = `GITHUB_RUN_NUMBER` (always increases, so a new build installs over an old one). Local builds are `1.0.0-dev` / 1. A build on the phone maps to a commit through its sha.
 - No open PRs, no open issues.
 - Remote branches: `main` only. `claude/handoff-update` and the unmerged `ccr-8084a41b-x8ln76` (`93e2f8e`, "Add option to log full commands in the MCP audit log", 2026-11-17) were deleted from GitHub on 2026-12-07.
@@ -106,7 +106,17 @@ Done: #94 version scheme (merged 2026-12-07 14:48 Z); installed build confirmed 
    - Done: `EncryptedConfigStore.put`/`remove` return false while the keystore is lost; `KeystoreRecoveryPrompt` reopens as "Change not saved".
    - Done: one redaction list, `SecretText` in `core:domain`; audit adds the long-run rule, tool output does not (it would hide git SHAs) (test: `SecretTextTest`).
    - Done: symlink stats capped at 32 per listing, the rest resolved on open (test: `SshIntegrationTest.listResolvesOnlySomeLinksAndIsDirResolvesTheRest`); one provider query per picked folder; jobs share a session per host; cross-host paste streams through a pipe; MCP auth hashes once and caches the agent list and static bearer.
-   - *Phone check, done when each holds:* Rotate token drops an agent's forwards at once; a folder upload and a "Save to folder" of a tree both complete; a cross-host paste of a large file completes and a cancel leaves no file on the destination; in a folder with more than 32 symlinks, a link to a folder past the first 32 still opens as a folder.
+   - *Phone checks on 1.0.489-c12b4cc* ([PP] = the Dispatcher can check over PocketPilot / the SecureRemote MCP tools; [Owner] = needs a tap). Results so far are from the Dispatcher, ≈2026-12-09 17:30 Z.
+     1. **Passed.** Version [PP]: `app_list` shows `1.0.489-c12b4cc`.
+     2. Pending. Revoking closes forwards at once [PP + Owner]: open `ssh.forward_port`, confirm the 127.0.0.1 port listens, then Rotate token (or revoke that agent / Disconnect). The port stops listening at once and the old token gets 401. Use an agent token or OAuth for the test client: Rotate also cuts off a client on the static bearer.
+     3. Pending. Direct host key scan [Owner]: a new host with no route and no fallback shows the host-key prompt on first connect and connects.
+     4. Pending. Snippets and jobs save [Owner]: add and delete one of each; they survive an app restart; no "Not saved" toast.
+     5. Pending. Jobs share a session [PP]: two due jobs on one host both record results; the host's auth log shows one login per worker run.
+     6. Pending. Folder upload and Save to folder [Owner + PP]: both complete; file counts match (`find <dir> -type f | wc -l` vs `files.list`).
+     7. Pending. Cross-host paste [Owner + PP]: a 100 MB+ file pasted from host A to host B has the same `sha256sum`; a cancel half way leaves no file on B.
+     8. **Passed.** Symlinks past 32 [PP + Owner]: on the Proxmox host, `/tmp/lt` with 40 links to `/tmp/lt/t`. Files showed 32 links (`l9`–`l40`) and `t` as folders, `l1`–`l8` as links; tapping `l1` opened it as a folder (`hello.txt`), not the file sheet. Test folder removed.
+     9. Pending. Audit redaction [PP + Owner]: an MCP `ssh.exec` shows no command text on the Audit screen; tool output still shows git-SHA-like strings.
+     - Not checkable without wiping data: "Change not saved" when the keystore is lost. Logs for a failure: `adb logcat -s McpServerService SftpController JobWorker EncryptedConfigStore`.
 
 ### Open questions and decisions waiting on the owner
 
