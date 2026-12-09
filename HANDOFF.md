@@ -1,6 +1,6 @@
 # HANDOFF.md
 
-Handoff notes for the next agent or model working on SecureRemote (Claude, Grok, Codex or anyone else). It should be enough to pick up cold. Read `AGENTS.md` first: it is the detailed map of the tree, the security rules, and CI. This file covers what was done, where things stand, the ordered to-do list, open decisions, and how to build and release. **Last updated: 2026-12-09 00:18 Z** (base `main` `2fe257f`).
+Handoff notes for the next agent or model working on SecureRemote (Claude, Grok, Codex or anyone else). It should be enough to pick up cold. Read `AGENTS.md` first: it is the detailed map of the tree, the security rules, and CI. This file covers what was done, where things stand, the ordered to-do list, open decisions, and how to build and release. **Last updated: 2026-12-09 11:35 Z** (base `main` `fa4203e`).
 
 **Keep this file and `AGENTS.md` current after every piece of work**, in the same change. That is a standing instruction from the owner.
 
@@ -25,6 +25,7 @@ Timestamps are UTC. Exact ones come from GitHub (PR merge times, commit dates). 
 | 2026-12-09 00:03 Z | branch `ccr-4bd8d13b-tc9mgo` (not merged) | Cleanup review of #93/#94 (`/simplify`): the dead-link poll is off by default and only `HostSessions` turns it on (the `watch` parameter is gone); `SshTools.register` takes a client factory; `McpAuth` lost its unused `remoteToken` path, so `clientOf` is the only remote check; typed `EncryptedConfigStore.bitwardenRemoved`. No behaviour change except that a host connected while the app is in the background no longer polls. |
 | 2026-12-09 ≈00:30 Z | #95 `2fe257f` | Cleanup of #93/#94: dead-link poll off by default (only `HostSessions` turns it on), `SshTools.register` takes a client factory, `McpAuth` has one remote check (`clientOf`), typed `bitwardenRemoved`. |
 | 2026-12-09 00:18 Z | branch `claude/repo-simplify` (not merged) | Repo-wide cleanup (`/simplify`): shared `authFor`, `shellQuote`, `Bytes.kt` hex/hash/token helpers, `localIpv4Addresses`/`isPrivateIpv4`, `copyToClipboard`, `ensureChannel`; dropped unused SSH state, legacy `ssh.*` accessors and `Tunnel.State.Failed.details`; provider queries off the main thread on upload; the IME and SFTP selection no longer recompose per frame/progress tick; `ssh.download` scans only its own files. |
+| 2026-12-09 ≈11:30 Z | local, not pushed | Gradle wrapper pinned to 9.7.1 (`distributionSha256Sum` checked against services.gradle.org); CI calls `./gradlew` and `setup-gradle` only caches. Verified: `./gradlew clean testDebugUnitTest assembleDebug` passes on the Builds environment (JDK 17), 143 unit tests. Owner request via Dispatcher. |
 
 What #92 changed. The review behind it was sent ≈2026-12-04 16:25 Z; PR opened 2026-12-04 17:25 Z.
 
@@ -113,10 +114,10 @@ Done: #94 version scheme (merged 2026-12-07 14:48 Z); installed build confirmed 
 
 ### Build and test
 
-- Toolchain: JDK 17, Gradle 9.7.1 (no wrapper in the repo), Android SDK platform 37 and build-tools 37, NDK, Go (version in `core/gonet/go/go.mod`) and `gomobile` (because `:core:tunnel` depends on `:core:gonet`). Put `sdk.dir` in `local.properties`, which is gitignored.
+- Toolchain: JDK 17, Gradle 9.7.1 via `./gradlew` (wrapper, checksum-pinned; the system `gradle` on build images may be older and cannot run AGP 9.3.2), Android SDK platform 37 and build-tools 37, NDK, Go (version in `core/gonet/go/go.mod`) and `gomobile` (because `:core:tunnel` depends on `:core:gonet`). Put `sdk.dir` in `local.properties`, which is gitignored.
 - Go: `cd core/gonet/go && go vet ./... && go test ./...`
-- JVM unit tests: `gradle testDebugUnitTest`. This includes the SSH/SFTP integration tests against in-process Apache SSHD, and the app tests for prefs, boot start, idle watch and the progress gate.
-- Debug APK: `gradle :app:assembleDebug`. The signed release is built only by CI on `main`.
+- JVM unit tests: `./gradlew testDebugUnitTest`. This includes the SSH/SFTP integration tests against in-process Apache SSHD, and the app tests for prefs, boot start, idle watch and the progress gate.
+- Debug APK: `./gradlew :app:assembleDebug`. The signed release is built only by CI on `main`.
 - Instrumented tests (`EncryptedConfigStoreTest`, `TerminalThroughputTest`) run in CI on an API 34 emulator.
 - CI (`.github/workflows/build.yml`): every push and PR runs Go vet/test, unit tests, a debug APK and the emulator tests. A push to `main` builds the signed release instead and the `publish` job uploads it as `SecureRemote.apk` to the `latest` release.
 - Release flow used so far: branch, PR, wait for `build` and `instrumented` to pass, squash-merge, wait for `publish` on `main`, then send the owner the APK (or the release link). Read the APK's `versionName` before sending it, because a later push to `main` replaces the release.

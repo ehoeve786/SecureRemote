@@ -12,7 +12,7 @@ App SDK: `minSdk` 30 (auth-bound Keystore), `targetSdk` 34, `compileSdk` 37, NDK
 
 ## Repository structure
 
-Update this section when a path is added, moved, or removed. There is no `gradlew`, no `gradle/wrapper/`, and no `app/src/androidTest`. App unit tests live in `app/src/test` (boot start). CI uses Gradle 9.7.1 and JDK 17 (Temurin). A full app build also needs Go (version in `core/gonet/go/go.mod`), `gomobile`/`gobind`, and the Android NDK, because `:core:tunnel` depends on `:core:gonet`.
+Update this section when a path is added, moved, or removed. There is no `app/src/androidTest`. App unit tests live in `app/src/test` (boot start). Build with `./gradlew` (wrapper pinned to Gradle 9.7.1 with `distributionSha256Sum`); CI uses the wrapper and JDK 17 (Temurin). A full app build also needs Go (version in `core/gonet/go/go.mod`), `gomobile`/`gobind`, and the Android NDK, because `:core:tunnel` depends on `:core:gonet`.
 
 ### Root
 
@@ -20,6 +20,7 @@ Update this section when a path is added, moved, or removed. There is no `gradle
 | --- | --- |
 | `settings.gradle.kts` | Root name `SecureRemoteManager`. Includes `:app` and every `:core:*` module. Repos: Google, Maven Central, jitpack (JSch). |
 | `build.gradle.kts` | Plugin versions only, `apply false`: Android Gradle Plugin 9.3.2, Compose and serialization 2.3.21. |
+| `gradlew`, `gradlew.bat`, `gradle/wrapper/` | Gradle wrapper, Gradle 9.7.1 `-bin`, checksum-pinned. Change the version with `./gradlew wrapper --gradle-version <v> --gradle-distribution-sha256-sum <sum>`. |
 | `gradle.properties` | JVM args, AndroidX, official Kotlin style, `compileSdk` 37 suppression. |
 | `.gitignore` | Ignores `.gradle/`, `build/`, `.cxx/`, `local.properties`, IDE files, `*.keystore` / `*.jks` / `signing.jks`, and `libs/*.aar` (keeps `libs/.gitkeep`). |
 | `LICENSE` | One-line Apache-2.0 pointer, not the full license text. |
@@ -212,7 +213,7 @@ Manual check on a Samsung SM-S918W (Galaxy S23 Ultra), Tailscale already turned 
 
 `.github/workflows/build.yml` on push, pull_request, and workflow_dispatch:
 
-- **build** — `go vet` / `go test` in `core/gonet/go`, then `gradle testDebugUnitTest`. Push to `main` with `SIGNING_KEYSTORE` and `SIGNING_PASSWORD` produces a signed release APK (`keyAlias` `secrm`) and uploads artifact `app-release`. Every other event builds a debug APK and does not see the signing secrets.
+- **build** — `go vet` / `go test` in `core/gonet/go`, then `./gradlew testDebugUnitTest`. `gradle/actions/setup-gradle` only caches; the Gradle version comes from the wrapper. Push to `main` with `SIGNING_KEYSTORE` and `SIGNING_PASSWORD` produces a signed release APK (`keyAlias` `secrm`) and uploads artifact `app-release`. Every other event builds a debug APK and does not see the signing secrets.
 - **publish** (main only, `contents: write`) — downloads that artifact and `gh release upload latest SecureRemote.apk --clobber`. Public URL: `https://github.com/ehoeve786/SecureRemote/releases/download/latest/SecureRemote.apk`. The release is created as a prerelease if missing.
 - **instrumented** — `EncryptedConfigStoreTest` and `TerminalThroughputTest` on an API 34 x86_64 emulator (`reactivecircus/android-emulator-runner@v2`).
 
@@ -229,6 +230,7 @@ Removing either step will fail the instrumented job again on stock runners. The 
 
 Squash-merge subjects, newest first. Do not treat this as a changelog.
 
+- *(unmerged)* Gradle wrapper 9.7.1 added; CI calls `./gradlew`.
 - **#88** `8b9a216` — Grok may connect (redirect URI + trailing slash). Connected clients are named Claude or Grok from the redirect URI, including across refresh. Older stored tokens stay Claude.
 - **#89** `5b7ec5e` — emulator disk-space fix above.
 - **#87** `bccc909` — `McpServerService` restarts the Ktor server when Android recreates the service with a null action after a kill (`START_STICKY`). Without that, Tailscale's proxy answers agents with 502.
@@ -245,7 +247,7 @@ Squash-merge subjects, newest first. Do not treat this as a changelog.
 - Commits and PR titles are short, plain, and accurate, like the squash subjects above. No conventional-commit prefix.
 - Kotlin official style (`gradle.properties`). New UI goes under `app/src/main/java/com/secrm/ui/<area>/`.
 - New MCP tools: add a `ToolSpec` + handler in `SshTools.register`, route through `onConnection` so the exec/read flag and redaction apply, and cover them in `core/ssh-tools/src/test`.
-- Unit tests: `core/*/src/test`, plus `app/src/test` for MCP prefs, the boot-start action filter, the idle deadline, and the SFTP progress gate. JVM tests cover OAuth, auth, the HTTP server, protocol mapping, SSH/SFTP against Apache SSHD, routes, and redact. `gradle testDebugUnitTest`.
+- Unit tests: `core/*/src/test`, plus `app/src/test` for MCP prefs, the boot-start action filter, the idle deadline, and the SFTP progress gate. JVM tests cover OAuth, auth, the HTTP server, protocol mapping, SSH/SFTP against Apache SSHD, routes, and redact. `./gradlew testDebugUnitTest`.
 - Instrumented tests: `core/security/src/androidTest` (`EncryptedConfigStore`, needs Android Keystore) and `core/terminal/src/androidTest` (`TerminalThroughput`). They are not part of the unit-test step.
 - `core:gonet` changes need `go test` in `core/gonet/go`. Do not add a second Go runtime.
 - `.cxx/` is gitignored native build output. So are `*.keystore`, `*.jks`, and `signing.jks`.
