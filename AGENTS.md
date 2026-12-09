@@ -277,3 +277,5 @@ TODOs in the tree (both in the vendored terminal):
 `McpProtocol`'s header comment still says the audit path is shared with an in-app agent "once that exists". There is no in-app MCP client in the tree; agents talk to the HTTP server.
 
 The instrumented job stays fragile on runner disk. Keep the free-space step and `disk-size: 4G`.
+
+Emulator app tests: the test hosts must keep `PerSourcePenalties no` (`test-hosts.sh`), or OpenSSH refuses the emulator's single source address after the app's host-key scans. Test HTTP goes through `TestEnv.rawHttp`, because the app's cleartext ban also applies to `HttpURLConnection` in the test process. Navigation-compose must stay on a release that matches the lifecycle version the Compose BOM pulls in (2.9.x with lifecycle 2.9.x); 2.8.1 with lifecycle 2.9 crashed when the activity was destroyed right after a navigation.

@@ -9,8 +9,15 @@ import com.secrm.core.ssh.tools.SavedConnection
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import java.net.HttpURLConnection
-import java.net.URL
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import java.io.ByteArrayOutputStream
+import java.net.Socket
+import java.net.URI
 
 /**
  * The test hosts CI starts on the runner (see .github/workflows/build.yml, job `instrumented`), reached from the
@@ -69,10 +76,57 @@ object TestEnv {
     fun healHostB() = runCatching { http("DELETE", "/proxies/$PROXY_B/toxics/cut", null) }
 
     private fun http(method: String, path: String, body: String?): Int {
-        val c = URL(toxiproxy + path).openConnection() as HttpURLConnection
-        c.requestMethod = method
-        if (body != null) { c.doOutput = true; c.setRequestProperty("Content-Type", "application/json"); c.outputStream.use { it.write(body.toByteArray()) } }
-        return c.responseCode.also { c.disconnect() }
+        val u = URI(toxiproxy)
+        return rawHttp(u.host, u.port, method, path, body).first
+    }
+
+    /**
+     * One HTTP/1.1 request over a plain socket; returns status and body. The app forbids cleartext HTTP
+     * (`usesCleartextTraffic="false"`), and that policy also covers HttpURLConnection in this test process.
+     */
+    fun rawHttp(host: String, port: Int, method: String, path: String, body: String?, headers: Map<String, String> = emptyMap()): Pair<Int, String> =
+        Socket(host, port).use { s ->
+            s.soTimeout = 30_000
+            val bytes = body?.toByteArray() ?: ByteArray(0)
+            val head = buildString {
+                append("$method $path HTTP/1.1\r\nHost: $host:$port\r\nConnection: close\r\n")
+                if (body != null) append("Content-Type: application/json\r\n")
+                append("Content-Length: ${bytes.size}\r\n")
+                headers.forEach { (k, v) -> append("$k: $v\r\n") }
+                append("\r\n")
+            }
+            s.getOutputStream().apply { write(head.toByteArray()); write(bytes); flush() }
+            val all = ByteArrayOutputStream().also { s.getInputStream().copyTo(it) }.toString(Charsets.UTF_8.name())
+            val split = all.indexOf("\r\n\r\n").takeIf { it >= 0 } ?: error("no HTTP response from $host:$port$path")
+            val status = all.substringBefore("\r\n").split(' ')[1].toInt()
+            var payload = all.substring(split + 4)
+            if (all.substring(0, split).contains("Transfer-Encoding: chunked", ignoreCase = true)) payload = unchunk(payload)
+            status to payload
+        }
+
+    private fun unchunk(s: String): String = buildString {
+        var i = 0
+        while (i < s.length) {
+            val eol = s.indexOf("\r\n", i).takeIf { it >= 0 } ?: break
+            val n = s.substring(i, eol).substringBefore(';').trim().toInt(16)
+            if (n == 0) break
+            append(s, eol + 2, eol + 2 + n)
+            i = eol + 2 + n + 2
+        }
+    }
+
+    /**
+     * Brings the node matching [m] on screen and returns it. Lazy lists (Settings) do not compose items below the
+     * fold, so plain performScrollTo cannot find them; the scrollable container is asked to scroll to it first.
+     */
+    fun ComposeTestRule.reveal(m: SemanticsMatcher): SemanticsNodeInteraction {
+        if (onAllNodes(m).fetchSemanticsNodes().isEmpty()) {
+            val lists = onAllNodes(hasScrollToNodeAction()).fetchSemanticsNodes().size
+            for (i in 0 until lists) {
+                if (runCatching { onAllNodes(hasScrollToNodeAction())[i].performScrollToNode(m) }.isSuccess) break
+            }
+        }
+        return onNode(m).also { runCatching { it.performScrollTo() } }
     }
 
     /** Waits up to [timeoutMs] for [cond], polling. */

@@ -18,6 +18,13 @@ wait_ssh() { # host port
   echo "::error::no SSH on $1:$2"; docker logs hosta | tail -20; return 1
 }
 wait_ssh 127.0.0.1 2222
+# Every emulator connection reaches the hosts from the same Docker gateway address, and the app's host-key scans
+# disconnect before logging in. OpenSSH 9.8+ PerSourcePenalties would then refuse that address; turn it off.
+for h in hosta hostb; do
+  docker exec "$h" sh -c 'grep -q "^PerSourcePenalties" /config/sshd/sshd_config || echo "PerSourcePenalties no" >> /config/sshd/sshd_config'
+  docker restart "$h" >/dev/null
+done
+wait_ssh 127.0.0.1 2222
 for _ in $(seq 1 30); do curl -sf localhost:8474/version >/dev/null && break; sleep 1; done
 curl -sf -X POST localhost:8474/proxies -d '{"name":"sshB","listen":"0.0.0.0:22230","upstream":"hostb:2222"}' >/dev/null
 wait_ssh 127.0.0.1 22230

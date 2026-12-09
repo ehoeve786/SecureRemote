@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import com.secrm.TestEnv.reveal
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
@@ -30,7 +31,7 @@ class PersistenceTest {
         TestEnv.savedHost("hostA", TestEnv.portA)
         ui.activityRule.scenario.recreate() // pick up the seeded host
         tab("Settings")
-        ui.onNodeWithText("Scheduled jobs and health checks").performScrollTo().performClick()
+        ui.reveal(hasText("Scheduled jobs and health checks")).performClick()
         field("Name", "disk check")
         ui.onNodeWithText("hostA").performScrollTo().performClick()
         field("Command", "df -h /")
@@ -39,7 +40,7 @@ class PersistenceTest {
 
         ui.activityRule.scenario.recreate()
         tab("Settings")
-        ui.onNodeWithText("Scheduled jobs and health checks").performScrollTo().performClick()
+        ui.reveal(hasText("Scheduled jobs and health checks")).performClick()
         ui.onNodeWithText("disk check").assertExists()
         assertEquals(listOf("df -h /"), TestEnv.app.jobs.list().map { it.command })
     }

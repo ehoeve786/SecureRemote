@@ -3,6 +3,7 @@ package com.secrm
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -47,7 +48,9 @@ class HostFlowTest {
         ui.onNodeWithText("Trust and connect").performClick()
         TestEnv.waitFor("hostA connected") { TestEnv.app.sessions.connected.value.any { it.name == "hostA" } }
         assertNotNull("key pinned", TestEnv.app.connections.find("hostA")?.hostKey)
-        ui.onNodeWithText("Connected").assertIsDisplayed()
+        // A connect opens the terminal; the host list shows the host as connected.
+        ui.onNode(hasText("Hosts") and isSelectable()).performClick()
+        ui.waitUntil(10_000) { ui.onAllNodes(hasText("Connected")).fetchSemanticsNodes().isNotEmpty() }
 
         // A job on the host follows a rename.
         TestEnv.app.jobs.add("uptime", "hostA", "uptime", 15, false)

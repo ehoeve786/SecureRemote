@@ -7,7 +7,7 @@ import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
+import com.secrm.TestEnv.reveal
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.rule.GrantPermissionRule
@@ -23,10 +23,8 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.Socket
-import java.net.URL
 
 /**
  * The MCP server on the phone's own port (7823): an agent opens a port forward, the owner rotates the token or revokes
@@ -52,14 +50,12 @@ class McpFlowTest {
 
     /** One JSON-RPC call to the local MCP port with the local token; returns the result object. */
     private fun rpc(method: String, params: String): JsonObject {
-        val c = URL("http://127.0.0.1:7823/mcp").openConnection() as HttpURLConnection
-        c.requestMethod = "POST"; c.doOutput = true
-        c.setRequestProperty("Content-Type", "application/json")
-        c.setRequestProperty("Accept", "application/json, text/event-stream")
-        c.setRequestProperty("Authorization", "Bearer ${ctx.config.mcpLocalToken}")
-        c.outputStream.use { it.write("""{"jsonrpc":"2.0","id":${++id},"method":"$method","params":$params}""".toByteArray()) }
-        check(c.responseCode == 200) { "MCP $method: HTTP ${c.responseCode}" }
-        val body = c.inputStream.bufferedReader().readText().also { c.disconnect() }
+        val (code, body) = TestEnv.rawHttp(
+            "127.0.0.1", 7823, "POST", "/mcp",
+            """{"jsonrpc":"2.0","id":${++id},"method":"$method","params":$params}""",
+            mapOf("Accept" to "application/json, text/event-stream", "Authorization" to "Bearer ${ctx.config.mcpLocalToken}"),
+        )
+        check(code == 200) { "MCP $method: HTTP $code" }
         val json = body.lineSequence().map { it.removePrefix("data:").trim() }.first { it.startsWith("{") }
         return Json.parseToJsonElement(json).jsonObject["result"]!!.jsonObject
     }
@@ -83,18 +79,18 @@ class McpFlowTest {
 
         forward(18022)
         openSettings()
-        ui.onNodeWithText("Show").performScrollTo().performClick()
-        ui.onNodeWithText("Rotate token").performScrollTo().performClick()
+        ui.reveal(hasText("Show")).performClick()
+        ui.reveal(hasText("Rotate token")).performClick()
         ui.onNodeWithText("Rotate").performClick()
         TestEnv.waitFor("forward closed after rotate", 10_000) { !listening(18022) }
 
         forward(18023)
-        ui.onNode(hasSetTextAction() and hasText("Agent name")).performScrollTo().performTextInput("it-agent")
-        ui.onNodeWithText("Create").performScrollTo().performClick()
-        ui.onNodeWithText("Revoke").performScrollTo().performClick()
+        ui.reveal(hasSetTextAction() and hasText("Agent name")).performTextInput("it-agent")
+        ui.reveal(hasText("Create")).performClick()
+        ui.reveal(hasText("Revoke")).performClick()
         TestEnv.waitFor("forward closed after revoke", 10_000) { !listening(18023) }
 
-        ui.onNodeWithText("View audit log").performScrollTo().performClick()
+        ui.reveal(hasText("View audit log")).performClick()
         ui.waitUntil(10_000) { ui.onAllNodes(hasText("ssh.forward_port", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         val audit = ui.onAllNodes(hasText("ssh.exec", substring = true), useUnmergedTree = true).fetchSemanticsNodes()
         assertTrue("ssh.exec audited", audit.isNotEmpty())

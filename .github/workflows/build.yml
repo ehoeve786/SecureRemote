@@ -163,6 +163,7 @@ jobs:
         run: |
           find . -path '*/build/outputs/androidTest-results/*' -name '*.xml' -exec grep -h -A3 '<failure' {} + | head -40 | sed 's/^/::error::/'
           [ -f app-tests.txt ] && grep -E -A6 '^Error in|FAILURES|INSTRUMENTATION_FAILED|Process crashed' app-tests.txt | head -60 | sed 's/^/::error::/' || true
+          for h in hosta hostb toxiproxy; do docker logs "$h" > "host-$h.log" 2>&1 || true; done
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
@@ -172,3 +173,4 @@ jobs:
           path: |
             app-tests.txt
             app-logcat-*.txt
+            host-*.log
