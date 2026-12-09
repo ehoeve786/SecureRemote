@@ -4,6 +4,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import com.secrm.TestEnv.clickText
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -63,5 +64,29 @@ class HostFlowTest {
         TestEnv.waitFor("renamed") { TestEnv.app.connections.find("hostRenamed") != null }
         assertEquals(null, TestEnv.app.connections.find("hostA"))
         assertEquals(listOf("hostRenamed"), TestEnv.app.jobs.list().map(Job::connection))
+    }
+
+    /** Save with a missing credential says what is missing instead of doing nothing (owner report, check 3). */
+    @Test fun saveWithoutACredentialSaysWhatIsMissing() {
+        ui.clickText("Add host")
+        field("Name", "GitHub")
+        field("Host", "github.com")
+        field("Username", "git")
+        ui.onNodeWithText("Save").performScrollTo().performClick()
+        ui.waitUntil(5_000) { ui.onAllNodes(hasText("Enter the password"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        ui.onAllNodes(hasText("Fix the fields marked in red to save."), useUnmergedTree = true).onFirst().assertExists()
+        assertEquals(null, TestEnv.app.connections.find("GitHub"))
+
+        // Key auth with no saved key: the message says how to fix it.
+        ui.clickText("Key")
+        ui.onNodeWithText("Save").performScrollTo().performClick()
+        ui.waitUntil(5_000) { ui.onAllNodes(hasText("No saved keys", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(null, TestEnv.app.connections.find("GitHub"))
+
+        // With a password it saves.
+        ui.clickText("Password")
+        field("Password", "dummy")
+        ui.onNodeWithText("Save").performScrollTo().performClick()
+        TestEnv.waitFor("saved host") { TestEnv.app.connections.find("GitHub") != null }
     }
 }

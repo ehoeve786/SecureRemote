@@ -20,6 +20,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -239,6 +241,9 @@ fun DashboardScreen(
     }
 }
 
+/** Connection form fields that can carry a validation message. */
+private enum class FormField { Name, Host, Port, User, Credential }
+
 /** A host waiting for its first-connect key to be approved. */
 private data class PendingTrust(val conn: SavedConnection, val auth: SshAuth, val key: String)
 
@@ -358,11 +363,33 @@ private fun ConnectionFormSheet(
     val activity = LocalContext.current as FragmentActivity
     fun pick(m: AuthMethod) { if (m != authMethod) keyId = null; authMethod = m }
     val portNum = if (port.isEmpty()) 22 else port.toIntOrNull()?.takeIf { it in 1..65535 }
-    val valid = portNum != null && name.isNotBlank() && host.isNotBlank() && user.isNotBlank() &&
-        when (authMethod) {
-            AuthMethod.PASSWORD -> password.isNotBlank()
-            AuthMethod.SAVED_KEY -> keyId != null
-        }
+    // Each field's problem, shown once Save has been tapped (the port at once). Save used to do nothing on a missing
+    // field, which looked like a broken button.
+    val nameTaken = name.isNotBlank() && name.trim() != initial?.name && app.connections.find(name.trim()) != null
+    val errors = linkedMapOf(
+        FormField.Name to when {
+            name.isBlank() -> "Enter a name"
+            nameTaken -> "A host named ${name.trim()} already exists"
+            else -> null
+        },
+        FormField.Host to (if (host.isBlank()) "Enter the host name or address" else null),
+        FormField.Port to (if (portNum == null) "Port must be 1–65535" else null),
+        FormField.User to (if (user.isBlank()) "Enter the username" else null),
+        FormField.Credential to when (authMethod) {
+            AuthMethod.PASSWORD -> if (password.isBlank()) "Enter the password" else null
+            AuthMethod.SAVED_KEY -> when {
+                keyId != null -> null
+                savedKeys.isEmpty() -> "No saved keys. Import one under Keys, or use a password."
+                else -> "Choose a key"
+            }
+        },
+    ).filterValues { it != null }
+    val valid = errors.isEmpty()
+    var tried by remember { mutableStateOf(false) }
+    fun error(f: FormField) = errors[f]?.takeIf { tried || f == FormField.Port }
+    val scroll = rememberScrollState()
+    val fieldAt = remember { mutableMapOf<FormField, Int>() }
+    fun Modifier.at(f: FormField) = onGloballyPositioned { fieldAt[f] = it.positionInParent().y.toInt() }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     ModalBottomSheet(
@@ -374,7 +401,7 @@ private fun ConnectionFormSheet(
             Modifier.fillMaxWidth()
                 .padding(horizontal = Space.lg)
                 .padding(bottom = Space.xxl)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(scroll),
             verticalArrangement = Arrangement.spacedBy(Space.md)
         ) {
             Text(
@@ -383,22 +410,29 @@ private fun ConnectionFormSheet(
             )
             OutlinedTextField(name, { name = it },
                 label = { Text("Name") }, singleLine = true,
-                modifier = Modifier.fillMaxWidth())
+                isError = error(FormField.Name) != null,
+                supportingText = error(FormField.Name)?.let { { Text(it) } },
+                modifier = Modifier.fillMaxWidth().at(FormField.Name))
             OutlinedTextField(host, { host = it },
                 label = { Text("Host") }, singleLine = true,
-                modifier = Modifier.fillMaxWidth())
+                isError = error(FormField.Host) != null,
+                supportingText = error(FormField.Host)?.let { { Text(it) } },
+                modifier = Modifier.fillMaxWidth().at(FormField.Host))
             OutlinedTextField(port, { port = it.filter(Char::isDigit) },
                 label = { Text("Port") }, singleLine = true,
-                isError = portNum == null,
-                supportingText = { if (portNum == null) Text("Port must be 1–65535") },
+                isError = error(FormField.Port) != null,
+                supportingText = error(FormField.Port)?.let { { Text(it) } },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.fillMaxWidth())
+                modifier = Modifier.fillMaxWidth().at(FormField.Port))
             OutlinedTextField(user, { user = it },
                 label = { Text("Username") }, singleLine = true,
-                modifier = Modifier.fillMaxWidth())
+                isError = error(FormField.User) != null,
+                supportingText = error(FormField.User)?.let { { Text(it) } },
+                modifier = Modifier.fillMaxWidth().at(FormField.User))
 
             // ── Auth selector ────────────────────────────────
-            Text("Authentication", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Text("Authentication", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.at(FormField.Credential))
             val authOptions = listOf(AuthMethod.PASSWORD to "Password", AuthMethod.SAVED_KEY to "Key")
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                 authOptions.forEachIndexed { i, (m, label) ->
@@ -412,6 +446,8 @@ private fun ConnectionFormSheet(
                         label = { Text("Password") }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrect = false),
                         visualTransformation = PasswordVisualTransformation(),
+                        isError = error(FormField.Credential) != null,
+                        supportingText = error(FormField.Credential)?.let { { Text(it) } },
                         modifier = Modifier.fillMaxWidth())
                 }
 
@@ -419,8 +455,9 @@ private fun ConnectionFormSheet(
                     val options = savedKeys.map { it.id to it.name }
                     if (options.isEmpty()) {
                         Text(
-                            "No saved keys. Open Settings → SSH Keys to import one.",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.status.warning
+                            error(FormField.Credential) ?: "No saved keys. Import one under Keys, or use a password.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (error(FormField.Credential) != null) MaterialTheme.colorScheme.error else MaterialTheme.status.warning,
                         )
                     } else {
                         var expanded by remember { mutableStateOf(false) }
@@ -444,6 +481,9 @@ private fun ConnectionFormSheet(
                                     )
                                 }
                             }
+                        }
+                        error(FormField.Credential)?.let {
+                            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                         }
                     }
                 }
@@ -507,10 +547,20 @@ private fun ConnectionFormSheet(
                 ) { forgetKey = true }
             }
 
+            if (tried && !valid) Text(
+                "Fix the fields marked in red to save.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 PillButton("Cancel", PillStyle.Ghost, Modifier.weight(1f)) { onDismiss() }
                 PillButton("Save", PillStyle.Primary, Modifier.weight(1f)) {
-                    if (!valid) return@PillButton
+                    if (!valid) {
+                        tried = true
+                        // Bring the first problem into view; the sheet is taller than the screen.
+                        val first = errors.keys.first()
+                        scope.launch { scroll.animateScrollTo(((fieldAt[first] ?: 0) - 32).coerceAtLeast(0)) }
+                        return@PillButton
+                    }
                     // Learned fields come from the latest saved record: the sheet may have been open while a connect learned them.
                     val latest = initial?.let { app.connections.find(it.name) } ?: initial
                     onSave(SavedConnection(

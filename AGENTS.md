@@ -34,7 +34,7 @@ Update this section when a path is added, moved, or removed. App unit tests live
 
 ### `app/`
 
-Android application, namespace and `applicationId` `com.secrm`. Sources under `app/src/main/`. Unit tests under `app/src/test`. Emulator UI and flow tests under `app/src/androidTest/kotlin/com/secrm/`: `TestEnv` (test hosts from instrumentation args, toxiproxy cut/heal, store reset), `HostFlowTest` (add host, host-key prompt, trust, rename follows jobs), `PersistenceTest` (jobs and snippets survive recreate), `TransferFlowTest` (upload/download byte-exact via MediaStore URIs; cross-host paste cut by toxiproxy resumes exactly), `McpFlowTest` (local MCP port, `ssh.forward_port`, Rotate token and agent Revoke close it, audit redacts).
+Android application, namespace and `applicationId` `com.secrm`. Sources under `app/src/main/`. Unit tests under `app/src/test`. Emulator UI and flow tests under `app/src/androidTest/kotlin/com/secrm/`: `TestEnv` (test hosts from instrumentation args, toxiproxy cut/heal, store reset), `HostFlowTest` (add host, host-key prompt, trust, rename follows jobs; Save with a missing credential shows what is missing), `PersistenceTest` (jobs and snippets survive recreate), `TransferFlowTest` (upload/download byte-exact via MediaStore URIs; cross-host paste cut by toxiproxy resumes exactly), `McpFlowTest` (local MCP port, `ssh.forward_port`, Rotate token and agent Revoke close it, audit redacts).
 
 | Path | What it is |
 | --- | --- |
@@ -79,7 +79,7 @@ Android application, namespace and `applicationId` `com.secrm`. Sources under `a
 | `ui/SensitiveClip.kt` | `sensitiveClip` (sets `IS_SENSITIVE`) and `Context.copyToClipboard`, which every copy button uses (`sensitive = false` only for public values: URLs, public keys, paths). |
 | `ui/KeystoreRecoveryPrompt.kt` | Shown when the encrypted store cannot be opened. |
 | `ui/common/States.kt` | Empty / error / not-connected `StateMessage`. |
-| `ui/dashboard/DashboardScreen.kt` | Host list and edit sheet (route, MCP exec/read, IP rediscover). |
+| `ui/dashboard/DashboardScreen.kt` | Host list and edit sheet (route, MCP exec/read, IP rediscover). The sheet validates on Save (`FormField`): each problem is shown on its field and the sheet scrolls to the first; Save never fails silently. |
 | `ui/terminal/TerminalScreen.kt` | Shell tab. |
 | `ui/terminal/SnippetSheet.kt` | Pick or edit a snippet to insert. |
 | `ui/terminal/PortForwardSheet.kt` | Local forwards on the live SSH session. |
