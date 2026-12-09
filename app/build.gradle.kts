@@ -16,7 +16,12 @@ android {
         val sha = System.getenv("GITHUB_SHA")?.take(7).orEmpty()
         versionCode = run ?: 1
         versionName = if (run == null) "1.0.0-dev" else "1.0.$run" + if (sha.isEmpty()) "" else "-$sha"
-        ndk { abiFilters += "arm64-v8a" } // phones only; no emulator/32-bit builds
+        ndk {
+            abiFilters += "arm64-v8a" // phones only; no 32-bit builds
+            // CI's emulator tests (-Psecrm.emulator=true) run on x86_64; the phone APK stays arm64 only.
+            if (providers.gradleProperty("secrm.emulator").orNull == "true") abiFilters += "x86_64"
+        }
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -78,5 +83,15 @@ dependencies {
     implementation(project(":core:mcp"))
 
     testImplementation("junit:junit:4.13.2")
+
+    // Emulator UI and flow tests (app/src/androidTest); CI runs them against test SSH hosts on the runner.
+    androidTestImplementation(bom)
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test:rules:1.6.1")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+    androidTestImplementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
 }
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }

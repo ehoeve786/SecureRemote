@@ -17,10 +17,14 @@ val goSources = layout.projectDirectory.dir("go")
 val gomobileAar = layout.buildDirectory.file("gomobile/srnet.aar")
 val gomobileClasses = layout.buildDirectory.file("gomobile/classes/classes.jar")
 
+// Phones are arm64 only. CI's emulator tests (-Psecrm.emulator=true) also need x86_64.
+val goTargets = if (providers.gradleProperty("secrm.emulator").orNull == "true") "android/arm64,android/amd64" else "android/arm64"
+
 val gomobileBind =
     tasks.register<Exec>("gomobileBind") {
         description = "Builds the Go networking library in go/ into an AAR with gomobile."
         inputs.files(fileTree(goSources) { include("**/*.go", "go.mod", "go.sum") })
+        inputs.property("targets", goTargets)
         outputs.file(gomobileAar)
         workingDir(goSources)
         val out = gomobileAar.get().asFile
@@ -28,7 +32,7 @@ val gomobileBind =
         commandLine(
             "gomobile",
             "bind",
-            "-target=android/arm64",
+            "-target=$goTargets",
             "-androidapi",
             "30",
             "-javapkg",

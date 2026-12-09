@@ -12,7 +12,7 @@ App SDK: `minSdk` 30 (auth-bound Keystore), `targetSdk` 34, `compileSdk` 37, NDK
 
 ## Repository structure
 
-Update this section when a path is added, moved, or removed. There is no `app/src/androidTest`. App unit tests live in `app/src/test` (boot start). Build with `./gradlew` (wrapper pinned to Gradle 9.7.1 with `distributionSha256Sum`); CI uses the wrapper and JDK 17 (Temurin). A full app build also needs Go (version in `core/gonet/go/go.mod`), `gomobile`/`gobind`, and the Android NDK, because `:core:tunnel` depends on `:core:gonet`.
+Update this section when a path is added, moved, or removed. App unit tests live in `app/src/test` (boot start); the app's emulator UI and flow tests live in `app/src/androidTest`. Build with `./gradlew` (wrapper pinned to Gradle 9.7.1 with `distributionSha256Sum`); CI uses the wrapper and JDK 17 (Temurin). A full app build also needs Go (version in `core/gonet/go/go.mod`), `gomobile`/`gobind`, and the Android NDK, because `:core:tunnel` depends on `:core:gonet`.
 
 ### Root
 
@@ -28,11 +28,13 @@ Update this section when a path is added, moved, or removed. There is no `app/sr
 | `AGENTS.md` | This file. |
 | `HANDOFF.md` | Handoff for any agent (Claude, Grok, Codex): what was done (with PR refs), current state and how to read the installed version, ordered TODO with acceptance criteria, open decisions for the owner, build/CI/release steps, and approval rules. SecureRemote only. |
 | `libs/.gitkeep` | Placeholder. Local AARs dropped in `libs/` are not committed. |
-| `.github/workflows/build.yml` | The only workflow. Jobs: `build` (Go tests, unit tests, signed release APK on `main` or debug otherwise), `publish` (upload `SecureRemote.apk` to the `latest` release), `instrumented` (emulator). |
+| `.github/workflows/build.yml` | The only workflow. Jobs: `build` (Go tests, unit tests, signed release APK on `main`, plus debug and test APKs with x86_64 on every run), `publish` (upload `SecureRemote.apk` to the `latest` release), `instrumented` (emulator; `needs: build`). |
+| `.github/scripts/test-hosts.sh` | Starts the CI test SSH hosts: two `linuxserver/openssh-server` containers (ssh-tunnel mod, user `tester`), host A on :2222 and host B behind toxiproxy on :22230 (toxiproxy API :8474). |
+| `.github/scripts/emulator-tests.sh` | Runs inside the emulator step: library instrumented tests, then installs the app and test APKs and runs `am instrument` with the host arguments. The app suite is retried once as a whole. |
 
 ### `app/`
 
-Android application, namespace and `applicationId` `com.secrm`. Sources under `app/src/main/`. Unit tests under `app/src/test`.
+Android application, namespace and `applicationId` `com.secrm`. Sources under `app/src/main/`. Unit tests under `app/src/test`. Emulator UI and flow tests under `app/src/androidTest/kotlin/com/secrm/`: `TestEnv` (test hosts from instrumentation args, toxiproxy cut/heal, store reset), `HostFlowTest` (add host, host-key prompt, trust, rename follows jobs), `PersistenceTest` (jobs and snippets survive recreate), `TransferFlowTest` (upload/download byte-exact via MediaStore URIs; cross-host paste cut by toxiproxy resumes exactly), `McpFlowTest` (local MCP port, `ssh.forward_port`, Rotate token and agent Revoke close it, audit redacts).
 
 | Path | What it is |
 | --- | --- |
@@ -217,7 +219,8 @@ Manual check on a Samsung SM-S918W (Galaxy S23 Ultra), Tailscale already turned 
 
 - **build** — `go vet` / `go test` in `core/gonet/go`, then `./gradlew testDebugUnitTest`. `gradle/actions/setup-gradle` only caches; the Gradle version comes from the wrapper. Push to `main` with `SIGNING_KEYSTORE` and `SIGNING_PASSWORD` produces a signed release APK (`keyAlias` `secrm`) and uploads artifact `app-release`. Every other event builds a debug APK and does not see the signing secrets.
 - **publish** (main only, `contents: write`) — downloads that artifact and `gh release upload latest SecureRemote.apk --clobber`. Public URL: `https://github.com/ehoeve786/SecureRemote/releases/download/latest/SecureRemote.apk`. The release is created as a prerelease if missing.
-- **instrumented** — `EncryptedConfigStoreTest` and `TerminalThroughputTest` on an API 34 x86_64 emulator (`reactivecircus/android-emulator-runner@v2`).
+- **instrumented** (`needs: build`) — starts the test hosts (`test-hosts.sh`), restores or creates the cached API 34 x86_64 AVD with a boot snapshot (`actions/cache`, key `avd-34-x86_64-google_apis-4G`), then `emulator-tests.sh`: `EncryptedConfigStoreTest`, `TerminalThroughputTest`, and the app suite from the `app-test-apks` artifact. On failure it prints the failing tests and uploads `emulator-test-logs`.
+- **Emulator ABI.** Phone builds are `arm64-v8a` only. `-Psecrm.emulator=true` adds `x86_64` to `core:gonet` (gomobile `android/amd64`), `core:terminal` and the app; only the CI debug/test APKs use it.
 
 **Standing CI gotcha (PR #89, `5b7ec5e`).** The emulator's default userdata image is about 7.4 GB. A stock `ubuntu-24.04` runner has been seen with about 6.8 GB free, so the AVD exits with `Not enough space to create userdata partition` and the job then sits until the boot timeout (~600 s). The job must keep both of these:
 

@@ -7,7 +7,11 @@ android {
     compileSdk = 37
     defaultConfig {
         minSdk = 26
-        ndk { abiFilters += "arm64-v8a" }
+        ndk {
+            abiFilters += "arm64-v8a"
+            // CI's emulator tests (-Psecrm.emulator=true) run on x86_64; phone builds stay arm64 only.
+            if (providers.gradleProperty("secrm.emulator").orNull == "true") abiFilters += "x86_64"
+        }
         consumerProguardFiles("consumer-rules.pro")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

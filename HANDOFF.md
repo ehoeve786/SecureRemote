@@ -144,7 +144,7 @@ Done: #94 version scheme (merged 2026-12-07 14:48 Z); installed build confirmed 
      9. **Passed** (≈17:33 Z). Audit redaction [PP + Owner]: `ssh.exec` `echo passphrase=abc123` on Proxmox shows in Settings → Audit as `{"command":"[redacted 24 chars]","connection":"Proxmox"}`; every other `ssh.exec` entry is redacted the same way and `ssh.list_connections` has no args. The tool output came back as `passphrase=[REDACTED]` (`SecretText.scrub`).
      - Not checkable without wiping data: "Change not saved" when the keystore is lost. Logs for a failure: `adb logcat -s McpServerService SftpController JobWorker EncryptedConfigStore`.
 
-7. **Emulator UI and flow tests in CI** (owner asked 2026-12-09 ≈20:19 Z, via the Dispatcher) — *planned, building on branch `claude/emulator-ui-tests`.*
+7. **Emulator UI and flow tests in CI** (owner asked 2026-12-09 ≈20:19 Z, via the Dispatcher) — *built on branch `claude/emulator-ui-tests` (plan approved by the owner ≈20:40 Z); not yet run on CI, so the first CI runs are the real test.*
    - The app ships `arm64-v8a` only and CI's emulator is x86_64. First try the arm64 APK under the API 34 image's ARM translation. If the Go runtime or libvterm misbehaves there, add an x86_64 ABI only under a CI flag (`-Pemulator`); the phone APK stays arm64-only.
    - Test hosts: two OpenSSH containers on the runner (A `10.0.2.2:2222`, B `:2223` from the emulator), with `toxiproxy` in front of one so a test can cut a transfer part way and check the resume. Tailscale/WireGuard paths are not covered (they need a tailnet); see "On-device tests (PocketPilot)".
    - New `app/src/androidTest` (Compose UI tests, `testTag`s on the key controls):
@@ -154,6 +154,7 @@ Done: #94 version scheme (merged 2026-12-07 14:48 Z); installed build confirmed 
      - MCP: start the server, call `127.0.0.1:7823` with the local token, `ssh.forward_port`, Rotate token closes it, revoke an agent; Audit shows the entries with commands redacted.
    - CI: `build` also assembles the debug app and test APKs and uploads them; `instrumented` `needs: build`, installs them, and runs everything on one API 34 x86_64 AVD (cached, with a snapshot). It keeps the free-disk step and `disk-size: 4G`, runs on every push and PR, and retries the whole suite once. Expect about +10–15 min.
    - Risks to check first: Go under ARM translation; whether Keystore-bound keys need a screen lock or biometric on the emulator; emulator flakiness.
+   - Built: `app/src/androidTest/kotlin/com/secrm/` `TestEnv` (hosts, toxiproxy, helpers), `HostFlowTest`, `PersistenceTest`, `TransferFlowTest`, `McpFlowTest`; `.github/scripts/test-hosts.sh` (linuxserver/openssh-server ×2 with the ssh-tunnel mod, toxiproxy 2.9.0) and `.github/scripts/emulator-tests.sh`; `-Psecrm.emulator=true` adds x86_64 to the Go library, libvterm and the debug APK (the phone build stays arm64-only, checked).
    - *Done when* the suite runs green on CI for two consecutive pushes and covers the five areas above.
 
 ### On-device tests (PocketPilot)
