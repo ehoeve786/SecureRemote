@@ -1,16 +1,13 @@
 package com.secrm.core.ssh.tools
 
-import java.net.Inet4Address
-import java.net.NetworkInterface
+import com.secrm.core.ssh.isPrivateIpv4
+import com.secrm.core.ssh.localIpv4Addresses
 
 /** Stored in [SavedConnection.routeByNetwork] for a direct connection. */
 internal const val DIRECT = "direct"
 
 /** The phone's private IPv4 /24 on a physical interface, e.g. "192.168.8", or null if it has none. */
-internal fun currentNetworkKey(): String? = NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
-    .filter { runCatching { it.isUp && !it.isLoopback }.getOrDefault(false) && !isTunnel(it.name) }
-    .flatMap { it.inetAddresses.toList() }
-    .filterIsInstance<Inet4Address>()
+internal fun currentNetworkKey(): String? = localIpv4Addresses(skipTunnels = true)
     .map { it.hostAddress.orEmpty() }
     .filter(::isPrivateIpv4)
     .map { it.substringBeforeLast('.') }
@@ -21,19 +18,8 @@ internal fun currentNetworkKey(): String? = NetworkInterface.getNetworkInterface
 internal fun onLocalNetwork(host: String): Boolean {
     val target = host.split('.').map { it.toIntOrNull() ?: return false }
     if (target.size != 4) return false
-    return NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
-        .filter { runCatching { it.isUp && !it.isLoopback }.getOrDefault(false) }
-        .flatMap { it.inetAddresses.toList() }
-        .filterIsInstance<Inet4Address>()
+    return localIpv4Addresses()
         .any { a -> a.address.take(3).map { it.toInt() and 0xff } == target.take(3) }
-}
-
-/** VPN and tunnel interfaces; their addresses say nothing about the local network. */
-private fun isTunnel(name: String) = name.startsWith("tun") || name.startsWith("wg") || name.startsWith("tailscale")
-
-internal fun isPrivateIpv4(ip: String): Boolean {
-    val p = ip.split('.').map { it.toIntOrNull() ?: return false }
-    return p.size == 4 && (p[0] == 10 || (p[0] == 192 && p[1] == 168) || (p[0] == 172 && p[1] in 16..31))
 }
 
 /**

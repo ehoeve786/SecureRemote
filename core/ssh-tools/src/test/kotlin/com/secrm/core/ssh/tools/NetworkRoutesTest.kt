@@ -1,5 +1,6 @@
 package com.secrm.core.ssh.tools
 
+import com.secrm.core.ssh.isPrivateIpv4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

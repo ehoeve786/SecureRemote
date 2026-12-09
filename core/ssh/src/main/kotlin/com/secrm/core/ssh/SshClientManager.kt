@@ -40,8 +40,6 @@ data class SshConfig(
     val via: String? = null,
     /** Host key (base64) the owner approved. Required: a connect without one is refused. */
     val hostKey: String? = null,
-    /** Name of the saved connection this is, for showing which host is live. */
-    val name: String? = null,
     /** How often to probe the link (ms). Short enough to beat the server's own ClientAliveInterval; every probe wakes the radio. */
     val keepaliveMs: Int = DEFAULT_KEEPALIVE_MS,
 )
@@ -93,9 +91,6 @@ class SshClientManager {
 
     /** Counts successful connects, so screens can tell a new session from the one they were built for. */
     @Volatile var generation = 0; private set
-
-    /** Saved-connection name of the live session (set before the state turns Connected). */
-    @Volatile var connectedName: String? = null; private set
 
     /** Local forwards open on the live session: local port to "host:port". Ends with the session. */
     private val _forwards = MutableStateFlow<Map<Int, String>>(emptyMap())
@@ -225,24 +220,18 @@ class SshClientManager {
     /** `user@host` of the live session, for display. */
     @Volatile var target: String? = null; private set
 
-    /** Host key (base64) the last successful connect saw. */
-    @Volatile var hostKey: String? = null; private set
-
     /**
      * Finds a device whose DHCP address changed, after Tidegate's HostRediscovery: sweeps [port] on
      * the phone's own private /24s (a hotspot gets a fresh random one each session) and the old
      * address's /24, and returns the single address presenting [hostKey], or null.
      */
     suspend fun rediscover(oldHost: String, port: Int, hostKey: String): String? = withContext(Dispatchers.IO) {
-        val bases = (java.net.NetworkInterface.getNetworkInterfaces().asSequence()
-            .filter { runCatching { it.isUp && !it.isLoopback }.getOrDefault(false) }
-            .flatMap { it.inetAddresses.asSequence() }
-            .filterIsInstance<java.net.Inet4Address>().map { it.hostAddress.orEmpty() } + oldHost)
-            .filter(::isPrivateV4).map { it.substringBeforeLast('.') }.toSet()
+        val bases = (localIpv4Addresses().map { it.hostAddress.orEmpty() } + oldHost)
+            .filter(::isPrivateIpv4).map { it.substringBeforeLast('.') }.toSet()
         coroutineScope {
             bases.flatMap { b -> (1..254).map { "$b.$it" } }.filter { it != oldHost }
                 .map { ip -> async { ip.takeIf { probe(it, port) } } }.awaitAll().filterNotNull()
-                .map { ip -> async { ip.takeIf { keyScan(it, port) == hostKey } } }.awaitAll().filterNotNull()
+                .map { ip -> async { ip.takeIf { scanHostKey(it, port) == hostKey } } }.awaitAll().filterNotNull()
                 .singleOrNull() // fail closed on ambiguity
         }
     }
@@ -264,17 +253,6 @@ class SshClientManager {
             runCatching { s.connect(if (via != null) 30_000 else 3_000) }
             s.hostKey?.key.also { s.disconnect() }
         }.getOrNull()
-    }
-
-    private fun keyScan(host: String, port: Int): String? {
-        val s = JSch().getSession("probe", host, port).apply { setConfig("StrictHostKeyChecking", "no") }
-        runCatching { s.connect(3000) }
-        return s.hostKey?.key.also { s.disconnect() }
-    }
-
-    private fun isPrivateV4(h: String): Boolean {
-        val p = h.split('.').map { it.toIntOrNull() ?: return false }
-        return p.size == 4 && (p[0] == 10 || (p[0] == 192 && p[1] == 168) || (p[0] == 172 && p[1] in 16..31))
     }
 
     @Volatile private var shellIn: InputStream? = null
@@ -350,9 +328,7 @@ class SshClientManager {
             cleanup()
             session = s
             lastCfg = cfg
-            hostKey = s.hostKey?.key
             target = "${cfg.username}@${cfg.host}"
-            connectedName = cfg.name
             generation++
             _state.value = SshState.Connected(s.serverVersion ?: "unknown")
             if (watching) watchSession(s)
@@ -508,7 +484,6 @@ class SshClientManager {
 
     private fun cleanup() {
         watchdog?.cancel(); watchdog = null
-        connectedName = null
         _forwards.value = emptyMap()
         synchronized(listeners) { listeners.values.forEach { closeListener(it) }; listeners.clear() }
         runCatching { shell?.disconnect() }; shell = null

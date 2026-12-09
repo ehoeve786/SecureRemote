@@ -1,7 +1,9 @@
 package com.secrm.core.server.http
 
+import com.secrm.core.domain.sha256Hex
+import com.secrm.core.domain.sha256
+import com.secrm.core.domain.constantTimeEquals
 import java.net.URI
-import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
 
@@ -84,7 +86,7 @@ class McpOAuth(
     fun authorize(code: String, challenge: String, redirect: String): String? {
         codes.values.removeAll { it.expires < now() }
         val p = pairing
-        if (p == null || now() > pairingExpires || !MessageDigest.isEqual(code.trim().uppercase().toByteArray(), p.toByteArray())) return null
+        if (p == null || now() > pairingExpires || !constantTimeEquals(code.trim().uppercase(), p)) return null
         pairing = null
         return token().also { codes[it] = Code(challenge, redirect, now() + MINUTE) }
     }
@@ -103,7 +105,7 @@ class McpOAuth(
                 if (verifier.length !in 43..128) return null
                 // RFC 6749 4.1.3: redirect_uri is required here when the authorize request sent one.
                 if (c.expires < now() || params["redirect_uri"] != c.redirect) return null
-                if (!MessageDigest.isEqual(b64(sha256(verifier.toByteArray())).toByteArray(), c.challenge.toByteArray())) return null
+                if (!constantTimeEquals(b64(sha256(verifier.toByteArray())), c.challenge)) return null
                 client = clientName(c.redirect)
             }
             "refresh_token" -> {
@@ -157,7 +159,7 @@ class McpOAuth(
 
     private fun persist() = save(tokens.entries.joinToString("\n") { "${it.key} ${it.value.kind} ${it.value.expires} ${it.value.family} ${it.value.client}" })
     private fun token() = b64(ByteArray(32).also(random::nextBytes))
-    private fun sha(s: String) = sha256(s.toByteArray()).joinToString("") { "%02x".format(it) }
+    private fun sha(s: String) = sha256Hex(s)
 
     companion object {
         /** How long after a refresh a retry of the same refresh token is treated as a lost response, not a theft. */
@@ -167,7 +169,6 @@ class McpOAuth(
         private const val HOUR = 60 * MINUTE
         private const val DAY = 24 * HOUR
         private const val ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
-        private fun sha256(b: ByteArray) = MessageDigest.getInstance("SHA-256").digest(b)
         private fun b64(b: ByteArray) = Base64.getUrlEncoder().withoutPadding().encodeToString(b)
 
         const val CLAUDE = "Claude"

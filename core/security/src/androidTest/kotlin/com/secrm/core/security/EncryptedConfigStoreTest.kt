@@ -42,8 +42,8 @@ class EncryptedConfigStoreTest {
 
     @Test fun clearingAFieldLeavesItEmpty() {
         val store = EncryptedConfigStore(context)
-        store.sshPassword = "pw"
-        store.sshPassword = null
-        assertTrue(store.sshPassword.isNullOrEmpty())
+        store.mcpBearerToken = "pw"
+        store.mcpBearerToken = null
+        assertTrue(store.mcpBearerToken.isNullOrEmpty())
     }
 }

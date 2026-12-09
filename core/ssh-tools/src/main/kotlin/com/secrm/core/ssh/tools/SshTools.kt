@@ -1,7 +1,7 @@
 package com.secrm.core.ssh.tools
 
 import com.secrm.core.domain.*
-import com.secrm.core.ssh.SshAuth
+import com.secrm.core.ssh.shellQuote
 import com.secrm.core.ssh.SftpClient
 import com.secrm.core.ssh.SshClientManager
 import kotlinx.coroutines.CancellationException
@@ -46,9 +46,6 @@ object SshTools {
 
     /** Which owner flag a tool needs: `allowMcpExec` for running commands, `allowMcpRead` for fixed read-only queries. */
     private enum class Need(val label: String) { EXEC("exec"), READ("read") }
-
-    /** Thrown inside [onConnection] to end a call with a specific error. */
-    private class Denied(val result: ToolResult) : RuntimeException(null, null, false, false)
 
     fun register(
         dispatcher: CallDispatcher,
@@ -252,7 +249,7 @@ object SshTools {
                     val max = args.long("max_bytes", 65_536L, 1L..MAX_READ_BYTES.toLong()).toInt()
                     return onConnection(saved, pool, args, Need.READ, READ_TIMEOUT_MS) { client ->
                         // One byte past the cap tells us whether the file was cut short.
-                        val r = client.execResult("head -c ${max + 1} -- ${shq(path)}")
+                        val r = client.execResult("head -c ${max + 1} -- ${shellQuote(path)}")
                         if (r.exitCode != 0) return@onConnection commandFailed(r)
                         val bytes = r.stdout.toByteArray(Charsets.UTF_8)
                         val truncated = bytes.size > max
@@ -303,7 +300,8 @@ object SshTools {
                         } catch (e: IllegalArgumentException) {
                             return@onConnection ToolResult.error("too_large_or_invalid", "Pick a smaller path or raise max_bytes.", e.message ?: "refused")
                         } finally { sftp.close() }
-                        runCatching { onDownloaded(dest.walkTopDown().filter { it.isFile }.toList()) }
+                        // Only this copy's files, not everything earlier downloads left in the folder.
+                        runCatching { onDownloaded(r.local) }
                         ToolResult.ok(buildJsonObject {
                             put("local_dir", dest.path)
                             put("files", r.files)
@@ -331,7 +329,7 @@ object SshTools {
                     val path = args.str("path") ?: return missingArg("path")
                     val lines = args.long("lines", 100L, 1L..2_000L).toInt()
                     return onConnection(saved, pool, args, Need.READ, READ_TIMEOUT_MS) { client ->
-                        val r = client.execResult("tail -n $lines -- ${shq(path)}")
+                        val r = client.execResult("tail -n $lines -- ${shellQuote(path)}")
                         if (r.exitCode != 0) return@onConnection commandFailed(r)
                         ToolResult.ok(buildJsonObject {
                             put("path", path)
@@ -432,7 +430,7 @@ object SshTools {
         need: Need,
         timeoutMs: Long,
         block: suspend (SshClientManager) -> ToolResult,
-    ): ToolResult = try {
+    ): ToolResult = run {
         val name = args.str("connection") ?: return missingArg("connection")
         val conn = saved.find(name)
             ?: return ToolResult.error("unknown_connection", "Call ssh.list_connections.", "No such connection: $name")
@@ -446,7 +444,9 @@ object SshTools {
             "Connect to it once in the SecureRemote app to trust its host key.",
             "Connection '$name' has no trusted host key yet.")
 
-        val auth = authFor(conn, saved)
+        val auth = saved.authFor(conn) ?: return if (conn.keyId == null)
+            ToolResult.error("no_key", "Assign a key to this connection.", "Connection '${conn.name}' has no key assigned.")
+        else ToolResult.error("missing_key", "Re-import the key in Settings → SSH Keys.", "Private key for '${conn.keyId}' not found.")
         val secrets = Redact.secretsOf(auth)
         pool.use(conn, auth) { client ->
             try {
@@ -468,19 +468,6 @@ object SshTools {
         else ToolResult.error("connect_failed", if (conn.allowMcpRediscover) "Check host reachability and credentials."
             else "Check host reachability and credentials. If its IP may have changed, the owner can turn on 'Find host if its IP changed' for this connection.",
             "SSH connect failed to ${conn.host}:${conn.port}")
-    } catch (d: Denied) {
-        d.result
-    }
-
-    private fun authFor(conn: SavedConnection, saved: SavedConnections): SshAuth = when (conn.authMethod) {
-        AuthMethod.PASSWORD -> SshAuth.Password(conn.password)
-        AuthMethod.SAVED_KEY -> {
-            val keyId = conn.keyId ?: throw Denied(ToolResult.error("no_key",
-                "Assign a key to this connection.", "Connection '${conn.name}' has no key assigned."))
-            val pem = saved.privateKeyFor(keyId) ?: throw Denied(ToolResult.error("missing_key",
-                "Re-import the key in Settings → SSH Keys.", "Private key for '$keyId' not found."))
-            SshAuth.Key(pem = pem, passphrase = saved.keyPassphraseFor(keyId)?.takeIf { it.isNotBlank() })
-        }
     }
 
     private fun missingArg(name: String) = ToolResult.error("missing_argument",
@@ -495,9 +482,6 @@ object SshTools {
 
     private fun JsonObject.long(key: String, default: Long, range: LongRange): Long =
         this[key]?.jsonPrimitive?.longOrNull?.coerceIn(range) ?: default
-
-    /** Single-quotes [s] for a POSIX shell, so no path can add a command. */
-    internal fun shq(s: String): String = "'" + s.replace("'", "'\\''") + "'"
 
     /** Rows from `ps -eo pid,user,pcpu,pmem,etime,comm`; the header and malformed lines are skipped. */
     internal fun parsePs(out: String): List<JsonObject> = out.lineSequence().drop(1).mapNotNull { line ->

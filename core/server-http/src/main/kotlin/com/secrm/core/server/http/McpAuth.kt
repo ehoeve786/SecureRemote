@@ -1,6 +1,6 @@
 package com.secrm.core.server.http
 
-import java.security.MessageDigest
+import com.secrm.core.domain.constantTimeEquals
 
 class McpAuth(
     private val localPort: Int,
@@ -52,7 +52,7 @@ class McpAuth(
 
         val token = bearerOf(authorization) ?: return Decision.Deny(401, "Unauthorized")
         if (isLocal) {
-            return if (MessageDigest.isEqual(token.toByteArray(), localToken.toByteArray())) Decision.Allow()
+            return if (constantTimeEquals(token, localToken)) Decision.Allow()
             else Decision.Deny(401, "Unauthorized")
         }
         // Looked up once per request: the name is also the proof the bearer is accepted.

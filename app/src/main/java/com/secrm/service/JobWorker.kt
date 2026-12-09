@@ -1,6 +1,5 @@
 package com.secrm.service
 
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import androidx.core.app.NotificationCompat
@@ -14,8 +13,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.secrm.R
 import com.secrm.SecureRemoteApp
-import com.secrm.core.ssh.SshAuth
-import com.secrm.core.ssh.tools.AuthMethod
+import com.secrm.core.ssh.tools.authFor
 import com.secrm.core.ssh.tools.Redact
 import com.secrm.core.ssh.tools.SavedConnection
 import com.secrm.core.ssh.tools.connectSaved
@@ -43,7 +41,7 @@ class JobWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
     private suspend fun runJob(app: SecureRemoteApp, job: Job): Pair<Boolean, String> {
         val conn: SavedConnection = app.connections.find(job.connection)
             ?: return false to "Connection '${job.connection}' no longer exists"
-        val auth = authFor(app, conn) ?: return false to "Credentials are missing for ${conn.name}"
+        val auth = app.connections.authFor(conn) ?: return false to "Credentials are missing for ${conn.name}"
         val client = app.newClient()
         return try {
             if (!client.connectSaved(conn, auth, app.connections, allowRediscover = false)) {
@@ -59,20 +57,9 @@ class JobWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
         }
     }
 
-    private fun authFor(app: SecureRemoteApp, conn: SavedConnection): SshAuth? = when (conn.authMethod) {
-        AuthMethod.PASSWORD -> SshAuth.Password(conn.password)
-        AuthMethod.SAVED_KEY -> {
-            val keyId = conn.keyId ?: return null
-            val pem = app.connections.privateKeyFor(keyId) ?: return null
-            SshAuth.Key(pem, app.connections.keyPassphraseFor(keyId)?.takeIf { it.isNotBlank() })
-        }
-    }
-
     private fun notify(job: Job, ok: Boolean, summary: String) {
         val ctx = applicationContext
-        ctx.getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(CHANNEL, "Scheduled jobs", NotificationManager.IMPORTANCE_DEFAULT)
-        )
+        ctx.ensureChannel(CHANNEL, "Scheduled jobs", NotificationManager.IMPORTANCE_DEFAULT)
         val n = NotificationCompat.Builder(ctx, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_secrm)
             .setContentTitle(if (ok) "${job.name}: ok" else "${job.name}: failed")

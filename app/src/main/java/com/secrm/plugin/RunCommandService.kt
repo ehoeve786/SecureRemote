@@ -1,13 +1,12 @@
 package com.secrm.plugin
 
+import com.secrm.service.ensureChannel
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
 import android.provider.Settings
@@ -15,10 +14,8 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.secrm.R
 import com.secrm.SecureRemoteApp
-import com.secrm.core.ssh.SshAuth
-import com.secrm.core.ssh.tools.AuthMethod
+import com.secrm.core.ssh.tools.authFor
 import com.secrm.core.ssh.tools.Redact
-import com.secrm.core.ssh.tools.SavedConnection
 import com.secrm.core.ssh.tools.connectSaved
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -100,7 +97,7 @@ class RunCommandService : Service() {
         return try {
             // Same rule as MCP: a host's key is trusted only after the owner has connected to it in the app.
             if (conn.hostKey == null) return failure("${conn.name} has no trusted host key yet. Connect to it once in the app.")
-            val auth = authFor(conn) ?: return failure("No saved key for ${conn.name}")
+            val auth = app.connections.authFor(conn) ?: return failure("No saved key for ${conn.name}")
             secrets = Redact.secretsOf(auth)
             if (!ssh.connectSaved(conn, auth, app.connections)) return failure("Could not connect to ${conn.host}")
             // Capped at the hour the macro host is asked to wait, so a command that never exits doesn't run the service forever.
@@ -120,16 +117,6 @@ class RunCommandService : Service() {
         }
     }
 
-    private fun authFor(c: SavedConnection): SshAuth? {
-        val repo = (application as SecureRemoteApp).connections
-        return when (c.authMethod) {
-            AuthMethod.PASSWORD -> SshAuth.Password(c.password)
-            AuthMethod.SAVED_KEY -> c.keyId?.let { id ->
-                repo.privateKeyFor(id)?.let { SshAuth.Key(it, repo.keyPassphraseFor(id)?.takeIf(String::isNotBlank)) }
-            }
-        }
-    }
-
     private fun failure(message: String): Pair<Int, Bundle> =
         PluginProtocol.RESULT_FAILED to Bundle().apply {
             putString(PluginProtocol.VAR_ERR, PluginProtocol.RESULT_FAILED.toString())
@@ -137,11 +124,7 @@ class RunCommandService : Service() {
         }
 
     private fun notification(s: RunSetting, liveId: String?): Notification {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            getSystemService(NotificationManager::class.java).createNotificationChannel(
-                NotificationChannel(CHANNEL, "Plugin commands", NotificationManager.IMPORTANCE_LOW)
-            )
-        }
+        ensureChannel(CHANNEL, "Plugin commands", NotificationManager.IMPORTANCE_LOW)
         val firstLine = s.command.lineSequence().firstOrNull().orEmpty().take(60)
         val builder = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_secrm)

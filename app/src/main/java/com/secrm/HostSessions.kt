@@ -88,10 +88,10 @@ class HostSessions(private val app: SecureRemoteApp) {
     fun setClip(c: Clip?) { _clip.value = c }
 
     /** Connects [conn] alongside the others (or re-connects it). Returns null on success, else why it failed. */
-    suspend fun connect(conn: SavedConnection, auth: SshAuth, rediscover: Boolean = true, approvedKey: String? = null): String? {
+    suspend fun connect(conn: SavedConnection, auth: SshAuth, approvedKey: String? = null): String? {
         find(conn.name)?.takeIf { it.ssh.state.value is SshState.Connected }?.let { select(conn.name); return null }
         val ssh = app.newClient()
-        if (!ssh.connectSaved(conn, auth, app.connections, allowRediscover = rediscover, approvedKey = approvedKey)) {
+        if (!ssh.connectSaved(conn, auth, app.connections, allowRediscover = true, approvedKey = approvedKey)) {
             val changed = ssh.state.value as? SshState.HostKeyChanged
             if (changed != null) keyChange.value = KeyChange(conn, changed.pinned, changed.presented)
             val why = when (changed) {

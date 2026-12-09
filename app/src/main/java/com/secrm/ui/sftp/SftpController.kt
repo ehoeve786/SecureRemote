@@ -1,5 +1,8 @@
 package com.secrm.ui.sftp
 
+import com.secrm.core.domain.toHex
+import com.secrm.core.domain.sha256Hex
+import com.secrm.core.domain.sha256
 import android.app.Application
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -272,9 +275,7 @@ class SftpController(
 
     private fun partialFile(e: SftpEntry): java.io.File {
         val dir = java.io.File(app.cacheDir, PARTIAL_DIR).apply { mkdirs() }
-        val key = java.security.MessageDigest.getInstance("SHA-256")
-            .digest("${e.path}|${e.size}|${e.mtime}".toByteArray())
-            .joinToString("") { "%02x".format(it) }
+        val key = sha256Hex("${e.path}|${e.size}|${e.mtime}")
         return java.io.File(dir, key)
     }
 
@@ -316,10 +317,11 @@ class SftpController(
             val taken = client.list(dir).mapTo(HashSet()) { it.name }
             uris.forEachIndexed { i, u ->
                 if (cancelRequested) return@forEachIndexed
-                val (given, size) = describe(u)
+                // Content-provider queries block, and transfers run on the main dispatcher.
+                val (given, size) = withContext(Dispatchers.IO) { describe(u) }
                 val name = uniqueName(safeName(given), taken).also { taken += it }
                 _state.update { it.copy(transfer = Transfer(true, name, 0, size, i + 1, uris.size)) }
-                val part = SftpClient.join(dir, partialName(u, size))
+                val part = SftpClient.join(dir, withContext(Dispatchers.IO) { partialName(u, size) })
                 val offset = client.sizeOf(part).takeIf { it in 1 until size } ?: 0L
                 if (offset == 0L) client.removeQuietly(part)
                 withContext(Dispatchers.IO) {
@@ -342,9 +344,7 @@ class SftpController(
      */
     private fun partialName(u: Uri, size: Long): String {
         val modified = runCatching { DocumentFile.fromSingleUri(app, u)?.lastModified() }.getOrNull() ?: 0L
-        val key = java.security.MessageDigest.getInstance("SHA-256")
-            .digest("$u|$size|$modified".toByteArray())
-            .take(8).joinToString("") { "%02x".format(it) }
+        val key = sha256("$u|$size|$modified".toByteArray()).copyOf(8).toHex()
         return ".secrm-$key.part"
     }
 

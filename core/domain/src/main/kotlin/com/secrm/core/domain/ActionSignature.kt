@@ -1,7 +1,6 @@
 package com.secrm.core.domain
 
 import java.nio.ByteBuffer
-import java.security.MessageDigest
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
@@ -18,10 +17,10 @@ object ActionSignature {
             mac.update(ByteBuffer.allocate(Int.SIZE_BYTES).putInt(bytes.size).array())
             mac.update(bytes)
         }
-        return mac.doFinal().joinToString("") { "%02x".format(it) }
+        return mac.doFinal().toHex()
     }
 
     /** True only when [signature] was produced by [sign] over exactly these [fields] with [key]. */
     fun verify(key: ByteArray, signature: String, vararg fields: String): Boolean =
-        MessageDigest.isEqual(sign(key, *fields).toByteArray(), signature.toByteArray())
+        constantTimeEquals(sign(key, *fields), signature)
 }

@@ -176,7 +176,8 @@ class SshIntegrationTest {
         try {
             val home = sftp.home()
             val first = sftp.downloadTree(SftpClient.join(home, "route"), dest, maxFiles = 10, maxBytes = 100)
-            assertEquals(SftpClient.TreeResult(files = 2, kept = 0, bytes = 8), first)
+            assertEquals(SftpClient.TreeResult(files = 2, kept = 0, bytes = 8), first.copy(local = emptyList()))
+            assertEquals(setOf(java.io.File(dest, "a.txt"), java.io.File(dest, "seg1/b.txt")), first.local.toSet())
             assertEquals("aaa", java.io.File(dest, "a.txt").readText())
             assertEquals("bbbbb", java.io.File(dest, "seg1/b.txt").readText())
             assertFalse(java.io.File(dest, "loop").exists())

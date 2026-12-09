@@ -1,8 +1,6 @@
 package com.secrm.ui.sftp
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
+import com.secrm.ui.copyToClipboard
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -88,7 +86,8 @@ private fun FilesContent(controller: SftpController, target: String, clip: Clip?
     }
     val path = ui.path
     val selecting = ui.selected.isNotEmpty()
-    val picked = ui.entries.filter { it.path in ui.selected }
+    // Not on every progress update during a transfer.
+    val picked = remember(ui.entries, ui.selected) { ui.entries.filter { it.path in ui.selected } }
     val busy = ui.transfer != null || ui.working != null
     BackHandler(enabled = path != null && path != "/") { controller.up() }
     BackHandler(enabled = selecting) { controller.clearSelection() }
@@ -249,7 +248,7 @@ private fun FilesContent(controller: SftpController, target: String, clip: Clip?
             SheetAction(SecrmIcons.Check, "Select") { sheet = null; controller.toggle(e) }
             SheetAction(SecrmIcons.Link, "Copy path") {
                 sheet = null
-                (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("path", e.path))
+                ctx.copyToClipboard("path", e.path, sensitive = false)
             }
             SheetAction(Icons.Rounded.Delete, "Delete", danger = true, enabled = !busy) { sheet = null; dialog = Dialog.Delete(listOf(e)) }
             Spacer(Modifier.height(Space.lg))

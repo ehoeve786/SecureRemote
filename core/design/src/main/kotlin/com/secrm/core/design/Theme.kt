@@ -185,7 +185,7 @@ fun SecrmTheme(
     dynamicColor: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    val dark = when (mode) { ThemeMode.System -> isSystemInDarkTheme(); ThemeMode.Light -> false; ThemeMode.Dark -> true }
+    val dark = isDark(mode)
     val ctx = LocalContext.current
     val scheme = when {
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->

@@ -79,10 +79,9 @@ class TailscaleTunnel(
     private fun previousCrash(): State? {
         val crash = runCatching { File(stateDir, "crash.txt").readText() }.getOrNull()
         if (crash.isNullOrBlank()) return null
-        val log = runCatching { File(stateDir, "node.log").readLines().takeLast(80) }.getOrDefault(emptyList())
         runCatching { File(stateDir, "crash.txt").writeText("") }
         prefs.edit().putBoolean("enabled", false).apply()
-        return State.Failed("Tailscale stopped unexpectedly last time", crash.trim() + "\n\n--- Tailscale log ---\n" + log.joinToString("\n"))
+        return State.Failed("Tailscale stopped unexpectedly last time")
     }
 
     /** `secureremote-sm-s918w`: Tailscale host names allow letters, digits and hyphens. */

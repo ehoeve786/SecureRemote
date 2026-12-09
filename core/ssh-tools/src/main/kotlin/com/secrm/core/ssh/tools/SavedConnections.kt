@@ -66,6 +66,17 @@ interface SavedConnections {
 }
 
 /**
+ * The credentials [conn] signs in with: its password, or its saved key and passphrase. Null when its key is not
+ * assigned or no longer in the store. The app, jobs, the plugin and MCP all build credentials here.
+ */
+fun SavedConnections.authFor(conn: SavedConnection): SshAuth? = when (conn.authMethod) {
+    AuthMethod.PASSWORD -> SshAuth.Password(conn.password)
+    AuthMethod.SAVED_KEY -> conn.keyId?.let { id ->
+        privateKeyFor(id)?.let { SshAuth.Key(it, keyPassphraseFor(id)?.takeIf(String::isNotBlank)) }
+    }
+}
+
+/**
  * Connects to a saved connection, pinned to its host key. A host with no key yet is pinned only to
  * [approvedKey], the key the owner checked in the app; any other key is refused. With [allowRediscover],
  * a failed direct connect follows the device to its new address by host key and saves it.
@@ -91,14 +102,6 @@ suspend fun SshClientManager.connectSaved(
     return false
 }
 
-/**
- * Applies [change] to the latest saved record, not the copy taken before the connect, so an owner edit made
- * meanwhile (such as revoking an MCP flag) is kept.
- */
-private fun saveLearned(saved: SavedConnections, name: String, change: (SavedConnection) -> SavedConnection) {
-    saved.update(name, change)
-}
-
 /** Records the route that worked on this network, read from the latest saved record so no other change is lost. */
 internal fun rememberRoute(conn: SavedConnection, netKey: String?, route: String?, saved: SavedConnections) {
     if (netKey == null || conn.via != null) return
@@ -117,7 +120,7 @@ private suspend fun SshClientManager.connectOn(
     approvedKey: String?,
 ): Boolean {
     fun cfg(host: String, key: String) = SshConfig(
-        host = host, port = conn.port, username = conn.user, auth = auth, via = via, hostKey = key, name = conn.name,
+        host = host, port = conn.port, username = conn.user, auth = auth, via = via, hostKey = key,
         keepaliveMs = conn.keepaliveSeconds.coerceIn(5, 300) * 1000,
     )
     val pinned = conn.hostKey ?: run {
@@ -126,11 +129,12 @@ private suspend fun SshClientManager.connectOn(
         seen
     }
     if (connect(cfg(conn.host, pinned))) {
-        if (conn.hostKey == null) saveLearned(saved, conn.name) { it.copy(hostKey = it.hostKey ?: pinned) }
+        // On the latest record, not the copy taken before the connect, so an owner edit made meanwhile is kept.
+        if (conn.hostKey == null) saved.update(conn.name) { it.copy(hostKey = it.hostKey ?: pinned) }
         return true
     }
     val moved = (if (allowRediscover && via == null) rediscover(conn.host, conn.port, pinned) else null)
         ?: return false
-    saveLearned(saved, conn.name) { it.copy(host = moved) }
+    saved.update(conn.name) { it.copy(host = moved) }
     return connect(cfg(moved, pinned))
 }

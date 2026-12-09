@@ -1,5 +1,7 @@
 package com.secrm.core.ssh.tools
 
+import com.secrm.core.ssh.shellQuote
+
 /** A saved command an agent can run by name. [command] may hold `{name}` placeholders for variables. */
 data class NamedCommand(val name: String, val command: String)
 
@@ -47,6 +49,3 @@ fun fillSnippet(command: String, values: Map<String, String>): String {
     }
     return out.toString()
 }
-
-/** Single-quotes [s] for a POSIX shell. */
-fun shellQuote(s: String): String = "'" + s.replace("'", "'\\''") + "'"

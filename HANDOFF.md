@@ -1,6 +1,6 @@
 # HANDOFF.md
 
-Handoff notes for the next agent or model working on SecureRemote (Claude, Grok, Codex or anyone else). It should be enough to pick up cold. Read `AGENTS.md` first: it is the detailed map of the tree, the security rules, and CI. This file covers what was done, where things stand, the ordered to-do list, open decisions, and how to build and release. **Last updated: 2026-12-09 00:03 Z** (base `main` `f77b5fc`).
+Handoff notes for the next agent or model working on SecureRemote (Claude, Grok, Codex or anyone else). It should be enough to pick up cold. Read `AGENTS.md` first: it is the detailed map of the tree, the security rules, and CI. This file covers what was done, where things stand, the ordered to-do list, open decisions, and how to build and release. **Last updated: 2026-12-09 00:18 Z** (base `main` `2fe257f`).
 
 **Keep this file and `AGENTS.md` current after every piece of work**, in the same change. That is a standing instruction from the owner.
 
@@ -23,6 +23,8 @@ Timestamps are UTC. Exact ones come from GitHub (PR merge times, commit dates). 
 | 2026-12-07 ≈16:15 Z | — | Installed build confirmed on the phone: `1.0.462-228e175` (versionCode 462). Same app code as #94; the commits after #94 are docs-only. |
 | 2026-12-07 ≈17:35 Z | — | Read-only review of PRs, review comments, CI and this file: no open PRs, issues or review comments; CI green through run 471 (`13c8898`). Nothing changed. (Grok, Secure Remote bot) |
 | 2026-12-09 00:03 Z | branch `ccr-4bd8d13b-tc9mgo` (not merged) | Cleanup review of #93/#94 (`/simplify`): the dead-link poll is off by default and only `HostSessions` turns it on (the `watch` parameter is gone); `SshTools.register` takes a client factory; `McpAuth` lost its unused `remoteToken` path, so `clientOf` is the only remote check; typed `EncryptedConfigStore.bitwardenRemoved`. No behaviour change except that a host connected while the app is in the background no longer polls. |
+| 2026-12-09 ≈00:30 Z | #95 `2fe257f` | Cleanup of #93/#94: dead-link poll off by default (only `HostSessions` turns it on), `SshTools.register` takes a client factory, `McpAuth` has one remote check (`clientOf`), typed `bitwardenRemoved`. |
+| 2026-12-09 00:18 Z | branch `claude/repo-simplify` (not merged) | Repo-wide cleanup (`/simplify`): shared `authFor`, `shellQuote`, `Bytes.kt` hex/hash/token helpers, `localIpv4Addresses`/`isPrivateIpv4`, `copyToClipboard`, `ensureChannel`; dropped unused SSH state, legacy `ssh.*` accessors and `Tunnel.State.Failed.details`; provider queries off the main thread on upload; the IME and SFTP selection no longer recompose per frame/progress tick; `ssh.download` scans only its own files. |
 
 What #92 changed. The review behind it was sent ≈2026-12-04 16:25 Z; PR opened 2026-12-04 17:25 Z.
 
@@ -94,6 +96,14 @@ The C3X is a saved host whose sshd uses `ClientAliveInterval 10`, so its session
    *Done when:* a job or MCP connect through a tunnel the owner left off brings it up only for that connect, and Settings still shows it off afterwards.
 
 Done: #94 version scheme (merged 2026-12-07 14:48 Z); installed build confirmed on the phone (2026-12-07 ≈16:15 Z).
+
+6. **Findings from the repo-wide review that change behaviour** (found 2026-12-09; not done, they need a decision or are bugs):
+   - *Bug:* `HostSessions.scanKey` builds its routes with `listOfNotNull(null, conn.fallbackVia)`, which drops the direct route, and it ignores `orderRoutes`. A first connect to a direct host with no fallback scans nothing. *Done when:* `scanKey` uses the same route order as `connectSaved` and a unit test covers a direct-only host.
+   - Rotating the static bearer (Settings → Rotate token) does not call `mcpSessions.closeAll()`, unlike OAuth disconnect and agent revoke; an agent's port forwards survive up to 30 min. *Done when:* every credential revocation closes pooled MCP sessions from one place.
+   - `JobStore` and `SnippetStore` read leniently (`list()` swallows a parse error) and write from that list, so a corrupt blob is replaced by `[new]`. *Done when:* writes use a strict read like `ConnectionRepository.readStrict`.
+   - Writes while the keystore is lost are dropped silently (`EncryptedConfigStore.put`), so saves appear to succeed. *Done when:* writes report failure and the UI says so.
+   - The audit-log redaction patterns (`McpAuditLog`) and `Redact` have drifted (audit misses `passphrase`; `Redact` lacks the long-base64 rule).
+   - Larger efficiency items: SFTP `list()` stats each symlink in turn; `DocumentFile` costs one IPC per property on folder upload/download; jobs to the same host each open their own SSH session; cross-host paste goes through a temp file; per-request MCP auth decrypts and hashes the bearer more than once.
 
 ### Open questions and decisions waiting on the owner
 

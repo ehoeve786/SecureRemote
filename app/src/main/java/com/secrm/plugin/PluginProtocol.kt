@@ -1,9 +1,10 @@
 package com.secrm.plugin
 
+import com.secrm.core.domain.toHex
+import com.secrm.core.domain.sha256
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import java.security.MessageDigest
 import android.os.Bundle
 
 /**
@@ -39,7 +40,7 @@ object PluginProtocol {
         return runCatching {
             val info = context.packageManager.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES)
             info.signingInfo?.apkContentsSigners.orEmpty().any { sig ->
-                MessageDigest.getInstance("SHA-256").digest(sig.toByteArray()).joinToString("") { "%02x".format(it) } in pins
+                sha256(sig.toByteArray()).toHex() in pins
             }
         }.getOrDefault(false)
     }
