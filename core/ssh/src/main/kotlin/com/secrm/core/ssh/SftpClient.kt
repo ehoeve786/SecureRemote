@@ -1,6 +1,7 @@
 package com.secrm.core.ssh
 
 import com.jcraft.jsch.ChannelSftp
+import com.jcraft.jsch.SftpException
 import com.jcraft.jsch.Session
 import com.jcraft.jsch.SftpProgressMonitor
 import kotlinx.coroutines.CoroutineScope
@@ -64,9 +65,14 @@ class SftpClient(private val ssh: SshClientManager, private val idleMs: Long = 6
                         (s.openChannel("sftp") as ChannelSftp).also { it.connect(10_000); channel = it }
                     }
                     try { block(ch) } catch (t: Throwable) {
-                        if (!ch.isConnected) channel = null
+                        // A server status (no such file, permission) leaves the channel usable. A local failure can
+                        // leave a transfer's unread replies on it, which the next request would take as its own
+                        // answer, so the channel is dropped and the next call opens a fresh one.
+                        val local = t !is SftpException || t.cause != null
+                        val ended = if (local) sessionEnd(ch) else null
+                        if (local) closeChannel() else if (!ch.isConnected) channel = null
                         // The session under the channel ended: say why, instead of only JSch's "inputstream is closed".
-                        sessionEnd(ch)?.let { throw IOException("SFTP session ended: $it", t) }
+                        if (ended != null) throw IOException("SFTP session ended: $ended", t)
                         throw t
                     }
                 }
@@ -86,13 +92,17 @@ class SftpClient(private val ssh: SshClientManager, private val idleMs: Long = 6
 
     /**
      * Why the session under [ch] ended, or null if it is still up. The channel sees its input close a moment before
-     * JSch's read loop logs the reason, so this waits up to [END_REASON_WAIT_MS] for it.
+     * JSch's read loop logs the reason, so this waits up to [END_REASON_WAIT_MS] for it (half that when the session
+     * still looks up, so a local error on a live session is not held long).
      */
     private fun sessionEnd(ch: ChannelSftp): String? {
         val s = aux ?: return null
-        if (ch.isConnected && s.isConnected) return null
+        // A write can fail ("Broken pipe") a moment before JSch notices the session is gone, so wait either way.
         val deadline = System.currentTimeMillis() + END_REASON_WAIT_MS
-        while (ssh.endReason(s) == null && System.currentTimeMillis() < deadline) Thread.sleep(20)
+        while (ssh.endReason(s) == null && System.currentTimeMillis() < deadline) {
+            if (ch.isConnected && s.isConnected && System.currentTimeMillis() > deadline - END_REASON_WAIT_MS / 2) break
+            Thread.sleep(20)
+        }
         return ssh.endReason(s) ?: if (s.isConnected) null else "no reason given"
     }
 
@@ -206,7 +216,7 @@ class SftpClient(private val ssh: SshClientManager, private val idleMs: Long = 6
     // The progress monitor only asks the library to stop; whether that surfaces as an error depends on the
     // library version. Checking here makes a cancelled transfer always fail, so callers clean up.
     private fun throwIfCancelled(shouldCancel: () -> Boolean) {
-        if (shouldCancel()) throw java.io.IOException("Transfer cancelled")
+        if (shouldCancel()) throw java.io.IOException(CANCELLED)
     }
 
     /** Removes a file, ignoring failure (used to clean up a cancelled upload). */
@@ -243,6 +253,8 @@ class SftpClient(private val ssh: SshClientManager, private val idleMs: Long = 6
     companion object {
         /** In-memory buffer between the two hosts in [stream]. */
         const val PIPE_BYTES = 256 * 1024
+        /** The message of the error a cancelled transfer ends with. */
+        const val CANCELLED = "Transfer cancelled"
         private const val END_REASON_WAIT_MS = 2_000L
 
         /**
@@ -257,6 +269,67 @@ class SftpClient(private val ssh: SshClientManager, private val idleMs: Long = 6
             produce = { out -> src.download(path, out, shouldCancel) },
             consume = { input -> dst.upload(input, to, shouldCancel, onProgress) },
         )
+
+        /** Attempts per transfer: the first one plus up to four resumes after a lost connection. */
+        const val TRANSFER_TRIES = 5
+
+        /**
+         * Whether a failed transfer is worth resuming: a lost or reset connection is; a cancel, a missing file or a
+         * denied permission is not, since trying again would fail the same way.
+         */
+        fun retryable(t: Throwable): Boolean {
+            var c: Throwable? = t
+            while (c != null) {
+                if (c is kotlinx.coroutines.CancellationException || c.message == CANCELLED) return false
+                if (c is SftpException && (c.id == ChannelSftp.SSH_FX_NO_SUCH_FILE || c.id == ChannelSftp.SSH_FX_PERMISSION_DENIED)) return false
+                c = c.cause?.takeIf { it !== c }
+            }
+            return true
+        }
+
+        /**
+         * Runs [attempt] (numbered from 0) until it succeeds, up to [tries] attempts in all. Only a [retryable] failure is
+         * tried again, after [backoffMs] (1, 2, 4, 8 s); each attempt resumes from what the earlier ones left.
+         */
+        suspend fun <T> retrying(
+            tries: Int = TRANSFER_TRIES,
+            shouldCancel: () -> Boolean = { false },
+            onRetry: (attempt: Int, cause: Throwable) -> Unit = { _, _ -> },
+            backoffMs: (Int) -> Long = { 1_000L shl (it - 1) },
+            attempt: suspend (Int) -> T,
+        ): T {
+            var n = 0
+            while (true) {
+                try {
+                    return attempt(n)
+                } catch (t: Throwable) {
+                    if (shouldCancel() || ++n >= tries || !retryable(t)) throw t
+                    onRetry(n, t)
+                    kotlinx.coroutines.delay(backoffMs(n))
+                }
+            }
+        }
+
+        /**
+         * [stream] that survives a lost connection: each retry continues from what [to] already holds (downloading
+         * [path] from that offset and appending to [to]), up to [tries] attempts, and the copy counts only once [to]
+         * holds [size] bytes. SFTP servers apply writes in order, so what [to] holds is always a prefix of [path].
+         */
+        suspend fun streamResuming(
+            src: SftpClient, path: String, dst: SftpClient, to: String, size: Long,
+            shouldCancel: () -> Boolean = { false }, onProgress: (Long) -> Unit = {},
+            onRetry: (attempt: Int, cause: Throwable) -> Unit = { _, _ -> },
+            tries: Int = TRANSFER_TRIES, backoffMs: (Int) -> Long = { 1_000L shl (it - 1) },
+        ) = retrying(tries, shouldCancel, onRetry, backoffMs) { n ->
+            val from = if (n == 0) 0L else dst.sizeOf(to).coerceIn(0L, size)
+            if (n == 0 || from < size) pipe(
+                produce = { out -> src.downloadFrom(path, out, from, shouldCancel) },
+                consume = { input -> dst.uploadPart(input, to, from, shouldCancel) { b -> onProgress(from + b) } },
+            )
+            if (shouldCancel()) return@retrying
+            val got = dst.sizeOf(to)
+            if (got != size) throw IOException("Copy holds $got of $size bytes")
+        }
 
         /**
          * Runs [produce] (writing) and [consume] (reading) on the two ends of an in-memory pipe and reports the side that

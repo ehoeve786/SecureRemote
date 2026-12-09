@@ -102,6 +102,8 @@ class SftpController(
     }
 
     companion object {
+        private const val TAG = "SftpController"
+        private const val RESUMING = " (resuming, "
         private const val PARTIAL_DIR = "sftp-partial"
         private const val PARTIAL_MAX_AGE_MS = 7 * 24 * 60 * 60_000L
 
@@ -222,7 +224,7 @@ class SftpController(
         }
     }
 
-    /** Copies [e] from [src] into [dir] as [name], folders recursively, via a temporary file on the phone. */
+    /** Copies [e] from [src] into [dir] as [name], folders recursively, streamed with nothing stored on the phone. */
     private suspend fun importEntry(src: SftpClient, e: SftpEntry, dir: String, name: String) {
         // A link to a folder is skipped: following it can loop back into the tree being copied.
         if (linkToFolder(src, e)) return
@@ -233,7 +235,7 @@ class SftpController(
         } else {
             _state.update { it.copy(transfer = it.transfer?.copy(name = e.name, done = 0, total = e.size)) }
             try {
-                streamCopy(src, e.path, to)
+                streamCopy(src, e, to)
             } catch (t: Throwable) {
                 client.removeQuietly(to) // a partial copy must not stay on the destination host
                 throw t
@@ -241,9 +243,22 @@ class SftpController(
         }
     }
 
-    /** Streams [path] on [src] straight into [to] on this host; the hosts differ (same-host paste copies on the host). */
-    private suspend fun streamCopy(src: SftpClient, path: String, to: String) =
-        SftpClient.stream(src, path, client, to, { cancelRequested }) { n -> progress(n) }
+    /**
+     * Streams [e] on [src] straight into [to] on this host; the hosts differ (same-host paste copies on the host).
+     * A lost connection is resumed from what [to] already holds, up to [SftpClient.TRANSFER_TRIES] attempts.
+     */
+    private suspend fun streamCopy(src: SftpClient, e: SftpEntry, to: String) =
+        SftpClient.streamResuming(src, e.path, client, to, e.size, { cancelRequested }, { n -> progress(n) }, ::noteRetry)
+
+    /** Shows that a transfer lost its connection and is resuming, e.g. "big.bin (resuming, try 2 of 5)". */
+    private fun noteRetry(attempt: Int, cause: Throwable) {
+        android.util.Log.w(TAG, "Transfer resuming after: ${cause.message}")
+        _state.update { s ->
+            s.copy(transfer = s.transfer?.let { t ->
+                t.copy(name = t.name.substringBefore(RESUMING) + RESUMING + "try ${attempt + 1} of ${SftpClient.TRANSFER_TRIES})")
+            })
+        }
+    }
 
     // Transfers
 
@@ -255,13 +270,17 @@ class SftpController(
     fun download(e: SftpEntry, dest: Uri) {
         transfer(Transfer(false, e.name, 0, e.size, 1, 1)) { setProgress ->
             val partial = partialFile(e)
-            val resume = partial.length().takeIf { it in 1 until e.size } ?: 0L
-            if (resume == 0L) partial.delete()
-            setProgress(resume)
             try {
-                withContext(Dispatchers.IO) {
-                    java.io.FileOutputStream(partial, resume > 0).use { out ->
-                        client.downloadFrom(e.path, out, resume, { cancelRequested }) { n -> setProgress(resume + n) }
+                // A lost connection resumes from the partial file, up to SftpClient.TRANSFER_TRIES attempts.
+                SftpClient.retrying(shouldCancel = { cancelRequested }, onRetry = ::noteRetry) { _ ->
+                    if (e.size > 0 && partial.length() == e.size) return@retrying
+                    val resume = partial.length().takeIf { it in 1 until e.size } ?: 0L
+                    if (resume == 0L) partial.delete()
+                    setProgress(resume)
+                    withContext(Dispatchers.IO) {
+                        java.io.FileOutputStream(partial, resume > 0).use { out ->
+                            client.downloadFrom(e.path, out, resume, { cancelRequested }) { n -> setProgress(resume + n) }
+                        }
                     }
                 }
             } catch (t: Throwable) {
@@ -358,12 +377,15 @@ class SftpController(
                 val name = uniqueName(safeName(given), taken).also { taken += it }
                 _state.update { it.copy(transfer = Transfer(true, name, 0, size, i + 1, uris.size)) }
                 val part = SftpClient.join(dir, withContext(Dispatchers.IO) { partialName(u, size) })
-                val offset = client.sizeOf(part).takeIf { it in 1 until size } ?: 0L
-                if (offset == 0L) client.removeQuietly(part)
-                withContext(Dispatchers.IO) {
-                    app.contentResolver.openInputStream(u)!!.use { input ->
-                        skipFully(input, offset)
-                        client.uploadPart(input, part, offset, { cancelRequested }) { n -> progress(offset + n) }
+                // A lost connection resumes from the partial file, up to SftpClient.TRANSFER_TRIES attempts.
+                SftpClient.retrying(shouldCancel = { cancelRequested }, onRetry = ::noteRetry) { _ ->
+                    val offset = client.sizeOf(part).takeIf { it in 1 until size } ?: 0L
+                    if (offset == 0L) client.removeQuietly(part)
+                    withContext(Dispatchers.IO) {
+                        app.contentResolver.openInputStream(u)!!.use { input ->
+                            skipFully(input, offset)
+                            client.uploadPart(input, part, offset, { cancelRequested }) { n -> progress(offset + n) }
+                        }
                     }
                 }
                 // A cancel or failure above keeps the partial file, so the next attempt resumes it.

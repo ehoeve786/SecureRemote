@@ -19,6 +19,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.ServerSocket
@@ -269,6 +270,32 @@ class SshIntegrationTest {
             assertTrue("got ${err?.message}", err!!.message != "SFTP session ended: no reason given")
         } finally {
             sftp.close()
+        }
+    }
+
+    @Test fun aStreamCutOffPartWayResumesToAnExactCopy() = runBlocking {
+        val bytes = ByteArray(12 * 1024 * 1024).also { java.util.Random(11).nextBytes(it) }
+        Files.write(root.resolve("big.bin"), bytes)
+        connectOrFail()
+        val other = SshClientManager()
+        try {
+            assertTrue(other.connect(config()))
+            val a = SftpClient(ssh)
+            val b = SftpClient(other)
+            val home = a.home()
+            var cut = false
+            val retries = mutableListOf<Int>()
+            SftpClient.streamResuming(
+                a, SftpClient.join(home, "big.bin"), b, SftpClient.join(home, "copy.bin"), bytes.size.toLong(),
+                // The first attempt fails part way, as a reset connection would; the retry must append the rest.
+                onProgress = { if (!cut && it > 4 * 1024 * 1024) { cut = true; throw IOException("simulated reset") } },
+                onRetry = { n, _ -> retries += n }, backoffMs = { 0L },
+            )
+            assertEquals(listOf(1), retries)
+            assertTrue(bytes.contentEquals(Files.readAllBytes(root.resolve("copy.bin"))))
+            a.close(); b.close()
+        } finally {
+            other.shutdown()
         }
     }
 
