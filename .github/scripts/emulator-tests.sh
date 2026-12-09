@@ -6,7 +6,11 @@ set -u
 adb="$ANDROID_HOME/platform-tools/adb"
 status=0
 
-./gradlew :core:security:connectedDebugAndroidTest :core:terminal:connectedDebugAndroidTest --no-daemon --continue || status=1
+# Per-test timeout (AndroidJUnitRunner timeout_msec): a hung test fails on its own instead of stalling the job. 5 min is
+# above the longest wait inside a test (the paste test allows 180 s for the transfer).
+TEST_TIMEOUT_MS=300000
+./gradlew :core:security:connectedDebugAndroidTest :core:terminal:connectedDebugAndroidTest --no-daemon --continue \
+  -Pandroid.testInstrumentationRunnerArguments.timeout_msec=$TEST_TIMEOUT_MS || status=1
 # Benchmark numbers are logged as BENCH lines; surface them as annotations on the run.
 "$adb" logcat -d -s TerminalBench:I | grep -o 'BENCH.*' | sed 's/^/::notice::/' || true
 
@@ -18,7 +22,7 @@ echo "APKs: ${app_apk:-missing} ${test_apk:-missing}"
 
 run_app_tests() {
   "$adb" logcat -c || true
-  "$adb" shell am instrument -w -r \
+  "$adb" shell am instrument -w -r -e timeout_msec "$TEST_TIMEOUT_MS" \
     -e sshHost 10.0.2.2 -e sshPortA 2222 -e sshPortB 22230 -e sshUser tester -e sshPassword secrm-test \
     -e toxiproxy http://10.0.2.2:8474 \
     com.secrm.test/androidx.test.runner.AndroidJUnitRunner | tee app-tests.txt
