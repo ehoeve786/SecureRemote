@@ -8,13 +8,14 @@ class McpAuth(
     private val localToken: String,
     /** Hosts the remote connector may be reached by, read per request (this node's public name). */
     private val remoteAllowedHosts: () -> Set<String>,
-    /** Names the client a remote bearer belongs to, so audit can tell agents apart. A named bearer is accepted. */
-    private val clientOf: (String) -> String? = { null },
-    /** Accepts a remote bearer [clientOf] did not name. Not asked when [clientOf] named it. */
-    private val remoteToken: (String) -> Boolean = { false }
+    /**
+     * The only remote bearer check: names the client a bearer belongs to (an agent label, "Claude", "Grok", "mcp"),
+     * or null to refuse it. Looked up once per request, and the name goes to audit.
+     */
+    private val clientOf: (String) -> String?,
 ) {
     sealed interface Decision {
-        /** [client] is the name [clientOf] gave the bearer, or null (the local port, or an unnamed token). */
+        /** [client] is the name [clientOf] gave a remote bearer; null on the local port. */
         data class Allow(val client: String? = null) : Decision
         data class Deny(val status: Int, val reason: String) : Decision
     }
@@ -56,7 +57,7 @@ class McpAuth(
         }
         // Looked up once per request: the name is also the proof the bearer is accepted.
         val client = clientOf(token)
-        return if (client != null || remoteToken(token)) Decision.Allow(client) else Decision.Deny(401, "Unauthorized")
+        return if (client != null) Decision.Allow(client) else Decision.Deny(401, "Unauthorized")
     }
 
     /** The token in an Authorization header. The scheme name is case-insensitive, so "bearer" is accepted too. */

@@ -80,7 +80,7 @@ class McpServerIntegrationTest {
             )
         }
         val auth = McpAuth(localPort, remotePort, "local-token", { setOf("*.ts.net") }) {
-            it == "static-remote" || oauth.isValid(it)
+            if (it == "static-remote") "mcp" else oauth.clientOf(it)
         }
         server = McpHttpServer(dispatcher, auth, oauth, localPort, remotePort)
         server.start()

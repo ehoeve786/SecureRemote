@@ -23,7 +23,7 @@ class SshToolsTest {
     }
 
     private fun exec(vararg conns: SavedConnection, connection: String, command: String = "uptime"): ToolResult {
-        val dispatcher = CallDispatcher().also { SshTools.register(it, FakeSaved(conns.toList()), SshClientManager()) }
+        val dispatcher = CallDispatcher().also { SshTools.register(it, FakeSaved(conns.toList()), { SshClientManager() }) }
         val args: JsonObject = buildJsonObject {
             put("connection", connection)
             put("command", command)
