@@ -232,7 +232,7 @@ Removing either step will fail the instrumented job again on stock runners. The 
 
 Squash-merge subjects, newest first. Do not treat this as a changelog.
 
-- *(branch `claude/todo6-fixes`, unmerged)* HANDOFF to-do 6: scan uses the connect route order; one revocation path closes MCP sessions; strict jobs/snippets writes; dropped writes reported; shared redaction list; jobs share a session per host; cached token checks; capped symlink stats; one provider query per folder; streamed cross-host paste.
+- **#98** — HANDOFF to-do 6: scan uses the connect route order; one revocation path closes MCP sessions; strict jobs/snippets writes; dropped writes reported; shared redaction list; jobs share a session per host; cached token checks; capped symlink stats; one provider query per folder; streamed cross-host paste.
 - **#97** — Gradle wrapper 9.7.1 (checksum-pinned); CI calls `./gradlew`.
 - **#88** `8b9a216` — Grok may connect (redirect URI + trailing slash). Connected clients are named Claude or Grok from the redirect URI, including across refresh. Older stored tokens stay Claude.
 - **#89** `5b7ec5e` — emulator disk-space fix above.
