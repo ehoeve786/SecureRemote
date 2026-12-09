@@ -253,7 +253,7 @@ Squash-merge subjects, newest first. Do not treat this as a changelog.
 - Kotlin official style (`gradle.properties`). New UI goes under `app/src/main/java/com/secrm/ui/<area>/`.
 - New MCP tools: add a `ToolSpec` + handler in `SshTools.register`, route through `onConnection` so the exec/read flag and redaction apply, and cover them in `core/ssh-tools/src/test`.
 - Unit tests: `core/*/src/test`, plus `app/src/test` for MCP prefs, the boot-start action filter, the idle deadline, the SFTP progress gate, and `StoredList`. JVM tests cover OAuth, auth, the HTTP server, protocol mapping, SSH/SFTP against Apache SSHD, routes, and redact. `./gradlew testDebugUnitTest`.
-- Instrumented tests: `core/security/src/androidTest` (`EncryptedConfigStore`, needs Android Keystore) and `core/terminal/src/androidTest` (`TerminalThroughput`). They are not part of the unit-test step.
+- Instrumented tests: `core/security/src/androidTest` (`EncryptedConfigStore`, needs Android Keystore) and `core/terminal/src/androidTest` (`TerminalThroughput`). They are not part of the unit-test step. App UI/flow tests on the emulator are planned (HANDOFF to-do 7). Whatever the emulator cannot reach (Tailscale, real hosts, Samsung behaviour) is in HANDOFF "On-device tests (PocketPilot)", run only when the owner says they are free.
 - `core:gonet` changes need `go test` in `core/gonet/go`. Do not add a second Go runtime.
 - `.cxx/` is gitignored native build output. So are `*.keystore`, `*.jks`, and `signing.jks`.
 

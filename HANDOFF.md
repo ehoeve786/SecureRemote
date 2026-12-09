@@ -1,6 +1,6 @@
 # HANDOFF.md
 
-Handoff notes for the next agent or model working on SecureRemote (Claude, Grok, Codex or anyone else). It should be enough to pick up cold. Read `AGENTS.md` first: it is the detailed map of the tree, the security rules, and CI. This file covers what was done, where things stand, the ordered to-do list, open decisions, and how to build and release. **Last updated: 2026-12-09 ≈18:10 Z** (base `main` `c12b4cc`).
+Handoff notes for the next agent or model working on SecureRemote (Claude, Grok, Codex or anyone else). It should be enough to pick up cold. Read `AGENTS.md` first: it is the detailed map of the tree, the security rules, and CI. This file covers what was done, where things stand, the ordered to-do list, open decisions, and how to build and release. **Last updated: 2026-12-09 ≈20:40 Z** (base `main` `f082cde`).
 
 **Keep this file and `AGENTS.md` current after every piece of work**, in the same change. That is a standing instruction from the owner.
 
@@ -143,6 +143,34 @@ Done: #94 version scheme (merged 2026-12-07 14:48 Z); installed build confirmed 
      8. **Passed.** Symlinks past 32 [PP + Owner]: on the Proxmox host, `/tmp/lt` with 40 links to `/tmp/lt/t`. Files showed 32 links (`l9`–`l40`) and `t` as folders, `l1`–`l8` as links; tapping `l1` opened it as a folder (`hello.txt`), not the file sheet. Test folder removed.
      9. **Passed** (≈17:33 Z). Audit redaction [PP + Owner]: `ssh.exec` `echo passphrase=abc123` on Proxmox shows in Settings → Audit as `{"command":"[redacted 24 chars]","connection":"Proxmox"}`; every other `ssh.exec` entry is redacted the same way and `ssh.list_connections` has no args. The tool output came back as `passphrase=[REDACTED]` (`SecretText.scrub`).
      - Not checkable without wiping data: "Change not saved" when the keystore is lost. Logs for a failure: `adb logcat -s McpServerService SftpController JobWorker EncryptedConfigStore`.
+
+7. **Emulator UI and flow tests in CI** (owner asked 2026-12-09 ≈20:19 Z, via the Dispatcher) — *planned, building on branch `claude/emulator-ui-tests`.*
+   - The app ships `arm64-v8a` only and CI's emulator is x86_64. First try the arm64 APK under the API 34 image's ARM translation. If the Go runtime or libvterm misbehaves there, add an x86_64 ABI only under a CI flag (`-Pemulator`); the phone APK stays arm64-only.
+   - Test hosts: two OpenSSH containers on the runner (A `10.0.2.2:2222`, B `:2223` from the emulator), with `toxiproxy` in front of one so a test can cut a transfer part way and check the resume. Tailscale/WireGuard paths are not covered (they need a tailnet); see "On-device tests (PocketPilot)".
+   - New `app/src/androidTest` (Compose UI tests, `testTag`s on the key controls):
+     - host add/edit, host-key prompt, trust, connected; a rename persists and jobs follow it;
+     - Files: list, upload/download through a test content provider (the system picker is not driven), paste A → B with a forced cut and resume, byte-exact check;
+     - snippets and jobs persist across activity recreate;
+     - MCP: start the server, call `127.0.0.1:7823` with the local token, `ssh.forward_port`, Rotate token closes it, revoke an agent; Audit shows the entries with commands redacted.
+   - CI: `build` also assembles the debug app and test APKs and uploads them; `instrumented` `needs: build`, installs them, and runs everything on one API 34 x86_64 AVD (cached, with a snapshot). It keeps the free-disk step and `disk-size: 4G`, runs on every push and PR, and retries the whole suite once. Expect about +10–15 min.
+   - Risks to check first: Go under ARM translation; whether Keystore-bound keys need a screen lock or biometric on the emulator; emulator flakiness.
+   - *Done when* the suite runs green on CI for two consecutive pushes and covers the five areas above.
+
+### On-device tests (PocketPilot)
+
+For what the emulator cannot cover: the real Tailscale and router path, real hosts, and Samsung behaviour. Run these over the PocketPilot connector (screen snapshot/tap, app launch, `adb.query`, `adb.logs`, Termux, files) on the owner's SM-S918W. **Run only when the owner says they are free, never while driving**, because the runs take over the screen. Record each result with the date and the app version (Settings → About).
+
+1. **Version.** `adb.query` `cmd package list packages --show-versioncode com.secrm`. *Expect* the versionCode of the latest `main` run; Settings → About shows `1.0.<run>-<sha>`.
+2. **Tailscale up.** Open the app → Settings → Private network. *Expect* Tailscale "Up" with node `secureremote-sm-s918w`.
+3. **Connect over Tailscale.** Hosts → tap NetAlertX. *Expect* the terminal prompt within 10 s; no host-key dialog (the key is pinned).
+4. **Large upload over Tailscale** (router `be_liberal=1`). Files → NetAlertX `/tmp/sr-paste` → upload a 150 MiB file. *Expect* it completes; `sha256sum` via `ssh.exec` matches the phone file; NetAlertX `/proc/net/snmp` OutRsts unchanged.
+5. **Paste with resume.** Copy `/tmp/sr-paste/big.bin` on Proxmox → paste into NetAlertX `/tmp/sr-paste`, then Proxmox → Nextcloud. *Expect* each completes (the label may show "resuming, try N of 5"); `sha256sum` matches the source.
+6. **Cancel leaves nothing.** Start the same paste and tap Cancel half way. *Expect* "Transfer cancelled"; no file left on the destination.
+7. **Revoke closes forwards.** The Dispatcher opens `ssh.forward_port` Proxmox → 127.0.0.1:22 and checks it listens; the owner taps Settings → MCP server → Setup instructions → Show → Rotate token. *Expect* the port refuses at once and the OAuth connector still answers `ssh.list_connections`.
+8. **Audit redaction.** `ssh.exec` `echo passphrase=abc123` → Settings → Audit. *Expect* `"command":"[redacted N chars]"`; the tool output shows `passphrase=[REDACTED]`.
+9. **Start on boot** (if enabled). Follow AGENTS.md "Start on boot" steps 1–3 and 7. *Expect* the MCP notification after reboot without opening the app; the local `GET /mcp` gives 405.
+10. **Samsung background limits.** `adb.query` `dumpsys deviceidle whitelist | grep secrm` and Settings → Battery → Background usage limits. *Expect* the app is unrestricted and not in Sleeping apps.
+11. **Logs on failure.** `adb.logs` for `McpServerService`, `SftpController`, `JobWorker`, `EncryptedConfigStore`. Samsung may hide app logs; the in-app error text (`SFTP session ended: …`) is the fallback.
 
 ### Open questions and decisions waiting on the owner
 
