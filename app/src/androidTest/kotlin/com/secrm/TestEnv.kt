@@ -9,6 +9,7 @@ import com.secrm.core.ssh.tools.SavedConnection
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasScrollToNodeAction
@@ -158,8 +159,30 @@ object TestEnv {
 
     /** Waits up to [timeoutMs] for [cond], polling. */
     fun waitFor(what: String, timeoutMs: Long = 30_000, cond: () -> Boolean) = runBlocking {
-        runCatching { withTimeout(timeoutMs) { while (!cond()) delay(100) } }
-            .onFailure { throw AssertionError("timed out waiting for $what") }
+        // A condition that throws (a probe connection refused, say) is polled again; only the deadline ends the wait,
+        // and the last error is reported with it.
+        var last: Throwable? = null
+        val met = withTimeoutOrNull(timeoutMs) {
+            while (!runCatching(cond).onFailure { last = it }.getOrDefault(false)) delay(100)
+            true
+        }
+        if (met == null) throw AssertionError("timed out waiting for $what" + (last?.let { "; last error: $it" } ?: ""), last)
+    }
+
+    /**
+     * Clears the store before the compose rule starts the activity (give it a lower order), so the screens load an
+     * empty store instead of showing hosts a previous test left.
+     */
+    fun cleanStoreRule() = object : org.junit.rules.ExternalResource() {
+        override fun before() = clearStore()
+    }
+
+    /** Hides the soft keyboard: the terminal hides its toolbar (Snippets, Ports) while the keyboard is up. */
+    fun hideKeyboard(activity: android.app.Activity) {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            androidx.core.view.WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+                .hide(androidx.core.view.WindowInsetsCompat.Type.ime())
+        }
     }
 
     /** Clears saved hosts, jobs and snippets, so each test starts from an empty store. */

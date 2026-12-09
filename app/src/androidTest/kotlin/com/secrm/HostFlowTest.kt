@@ -24,10 +24,10 @@ import org.junit.runner.RunWith
 /** Adding a host through the UI, trusting its key on first connect, and renaming it. */
 @RunWith(AndroidJUnit4::class)
 class HostFlowTest {
+    @get:Rule(order = 0) val clean = TestEnv.cleanStoreRule()
     @get:Rule(order = 1) val ui = createAndroidComposeRule<MainActivity>()
     @get:Rule(order = 2) val dump = TestEnv.dumpOnFailure { ui }
 
-    @Before fun clean() = TestEnv.clearStore()
 
     private fun field(label: String, value: String) {
         val node = ui.onNode(hasSetTextAction() and hasText(label))
