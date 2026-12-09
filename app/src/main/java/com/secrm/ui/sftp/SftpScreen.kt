@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.secrm.SecureRemoteApp
 import com.secrm.core.ssh.SftpEntry
+import com.secrm.core.ssh.SftpClient
 import com.secrm.design.SecrmIcons
 import com.secrm.design.Space
 import com.secrm.ui.HostPager
@@ -80,7 +81,7 @@ private fun FilesContent(controller: SftpController, target: String, clip: Clip?
 
     LaunchedEffect(Unit) {
         controller.messages.collect { m ->
-            val r = snackbar.showSnackbar(m.text, actionLabel = if (m.retry != null) "Retry" else null, duration = SnackbarDuration.Long)
+            val r = snackbar.showSnackbar(m.text, actionLabel = if (m.retry != null) m.actionLabel else null, duration = SnackbarDuration.Long)
             if (r == SnackbarResult.ActionPerformed) m.retry?.invoke()
         }
     }
@@ -220,7 +221,12 @@ private fun FilesContent(controller: SftpController, target: String, clip: Clip?
                     }
                 }
                 ui.transfer?.let { t ->
-                    TransferCard(t, onCancel = controller::cancelTransfer, modifier = Modifier.align(Alignment.BottomCenter))
+                    var stopping by remember { mutableStateOf(false) }
+                    TransferCard(t, onCancel = { stopping = true }, modifier = Modifier.align(Alignment.BottomCenter))
+                    if (stopping) StopTransferDialog(
+                        onDismiss = { stopping = false },
+                        onStop = { delete -> stopping = false; controller.cancelTransfer(deletePartial = delete) },
+                    )
                     if (ui.queued > 0) Text(
                         "${ui.queued} more queued",
                         style = MaterialTheme.typography.bodySmall,
@@ -406,6 +412,23 @@ private fun TransferCard(t: Transfer, onCancel: () -> Unit, modifier: Modifier =
     }
 }
 
+/** Cancel asks first: the part copied so far is kept for Resume unless the owner deletes it. */
+@Composable
+private fun StopTransferDialog(onDismiss: () -> Unit, onStop: (deletePartial: Boolean) -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Stop transfer?") },
+        text = { Text("The part copied so far is kept, so you can resume it later. Delete it instead if you don't want it.") },
+        confirmButton = { TextButton({ onStop(false) }) { Text("Stop, keep partial") } },
+        dismissButton = {
+            Row {
+                TextButton({ onStop(true) }) { Text("Delete partial") }
+                TextButton(onDismiss) { Text("Keep going") }
+            }
+        },
+    )
+}
+
 @Composable
 private fun NameDialog(title: String, initial: String, confirm: String, siblings: List<SftpEntry>, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
     var text by remember { mutableStateOf(initial) }
@@ -426,11 +449,6 @@ private fun NameDialog(title: String, initial: String, confirm: String, siblings
     )
 }
 
-private fun size(b: Long): String = when {
-    b >= 1L shl 30 -> "%.1f GB".format(b / (1L shl 30).toDouble())
-    b >= 1L shl 20 -> "%.1f MB".format(b / (1L shl 20).toDouble())
-    b >= 1L shl 10 -> "%.1f KB".format(b / 1024.0)
-    else -> "$b B"
-}
+private fun size(b: Long): String = SftpClient.sizeText(b)
 
 private fun date(sec: Long): String = SimpleDateFormat("MMM d, yyyy HH:mm", Locale.US).format(Date(sec * 1000))

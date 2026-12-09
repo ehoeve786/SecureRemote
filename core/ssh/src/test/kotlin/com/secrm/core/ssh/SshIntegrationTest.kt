@@ -299,6 +299,57 @@ class SshIntegrationTest {
         }
     }
 
+    @Test fun aStreamCutOnEveryAttemptKeepsGoingWhileItMakesProgress() = runBlocking {
+        val bytes = ByteArray(12 * 1024 * 1024).also { java.util.Random(12).nextBytes(it) }
+        Files.write(root.resolve("big.bin"), bytes)
+        connectOrFail()
+        val other = SshClientManager()
+        try {
+            assertTrue(other.connect(config()))
+            val a = SftpClient(ssh)
+            val b = SftpClient(other)
+            val home = a.home()
+            val step = 1_500_000L
+            var nextCut = step
+            val retries = mutableListOf<Int>()
+            SftpClient.streamResuming(
+                a, SftpClient.join(home, "big.bin"), b, SftpClient.join(home, "cut.bin"), bytes.size.toLong(),
+                // Every attempt is reset about 1.5 MB after it starts, as on a flaky link; each still adds bytes.
+                onProgress = { if (it > nextCut) { nextCut = it + step; throw IOException("simulated reset") } },
+                onRetry = { n, _ -> retries += n }, backoffMs = { 0L },
+            )
+            assertTrue("only ${retries.size} retries", retries.size > SftpClient.STALL_LIMIT + 2)
+            assertTrue(bytes.contentEquals(Files.readAllBytes(root.resolve("cut.bin"))))
+            a.close(); b.close()
+        } finally {
+            other.shutdown()
+        }
+    }
+
+    @Test fun aResumedStreamContinuesAPartialFromAnEarlierRun() = runBlocking {
+        val bytes = ByteArray(3 * 1024 * 1024).also { java.util.Random(13).nextBytes(it) }
+        Files.write(root.resolve("big.bin"), bytes)
+        Files.write(root.resolve("part.bin"), bytes.copyOf(1_000_000)) // what a stopped paste left behind
+        connectOrFail()
+        val other = SshClientManager()
+        try {
+            assertTrue(other.connect(config()))
+            val a = SftpClient(ssh)
+            val b = SftpClient(other)
+            val home = a.home()
+            var first = -1L
+            SftpClient.streamResuming(
+                a, SftpClient.join(home, "big.bin"), b, SftpClient.join(home, "part.bin"), bytes.size.toLong(),
+                onProgress = { if (first < 0) first = it }, resume = true, backoffMs = { 0L },
+            )
+            assertTrue("started at $first", first > 1_000_000L)
+            assertTrue(bytes.contentEquals(Files.readAllBytes(root.resolve("part.bin"))))
+            a.close(); b.close()
+        } finally {
+            other.shutdown()
+        }
+    }
+
     @Test fun forwardsReportHowLongTheyHaveBeenIdle() = runBlocking {
         connectOrFail()
         assertEquals(null, ssh.forwardsIdleMs())

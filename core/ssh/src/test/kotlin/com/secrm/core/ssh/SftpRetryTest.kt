@@ -21,13 +21,71 @@ class SftpRetryTest {
         assertEquals(listOf(1, 2), retries)
     }
 
-    @Test fun itGivesUpAfterTheLastTry() = runBlocking {
+    @Test fun attemptsThatKeepMakingProgressAreRetriedPastAnyFixedCount() = runBlocking {
+        var held = 0L
+        var attempts = 0
+        // Every attempt adds 10 bytes and is then cut; the 12th finishes.
+        val result = SftpClient.retrying(held = { held }, size = 120, backoffMs = now) { n ->
+            attempts++
+            held += 10
+            if (n < 11) throw IOException("connection reset by peer") else "done"
+        }
+        assertEquals("done", result)
+        assertEquals(12, attempts)
+    }
+
+    @Test fun itGivesUpAfterThreeAttemptsInARowWithNoProgress() = runBlocking {
+        var held = 0L
         var attempts = 0
         val err = runCatching {
-            SftpClient.retrying(tries = 3, backoffMs = now) { attempts++; throw IOException("reset") }
+            SftpClient.retrying(held = { held }, size = 100, backoffMs = now) {
+                attempts++
+                if (attempts <= 2) held += 30 // two attempts make progress, then nothing more arrives
+                throw IOException("reset")
+            }
         }.exceptionOrNull()
-        assertEquals("reset", err?.message)
+        assertTrue("got $err", err is TransferIncomplete)
+        err as TransferIncomplete
+        assertEquals(5, attempts)
+        assertEquals(60L, err.held)
+        assertEquals("Stopped at 60 B of 100 B after 5 tries: reset", err.message)
+    }
+
+    @Test fun progressResetsTheStallCount() = runBlocking {
+        var held = 0L
+        var attempts = 0
+        // Two dry attempts, one with progress, two dry, one with progress, … never three dry in a row.
+        val result = SftpClient.retrying(held = { held }, backoffMs = now) { n ->
+            attempts++
+            if (n % 3 == 2) held += 1
+            if (n < 14) throw IOException("reset") else "done"
+        }
+        assertEquals("done", result)
+        assertEquals(15, attempts)
+    }
+
+    @Test fun withoutAProgressProbeItStopsAfterThreeTries() = runBlocking {
+        var attempts = 0
+        val err = runCatching { SftpClient.retrying(backoffMs = now) { attempts++; throw IOException("reset") } }.exceptionOrNull()
+        assertTrue(err is TransferIncomplete)
         assertEquals(3, attempts)
+    }
+
+    @Test fun backoffIsOneSecondAfterProgressAndCappedAtThirty() {
+        assertEquals(1_000L, SftpClient.backoffMs(0))
+        assertEquals(2_000L, SftpClient.backoffMs(1))
+        assertEquals(4_000L, SftpClient.backoffMs(2))
+        assertEquals(30_000L, SftpClient.backoffMs(5))
+        assertEquals(30_000L, SftpClient.backoffMs(40))
+    }
+
+    @Test fun aMissingFileIsNotRetriedAndKeepsItsOwnError() = runBlocking {
+        var attempts = 0
+        val err = runCatching {
+            SftpClient.retrying(backoffMs = now) { attempts++; throw SftpException(ChannelSftp.SSH_FX_NO_SUCH_FILE, "No such file") }
+        }.exceptionOrNull()
+        assertTrue(err is SftpException)
+        assertEquals(1, attempts)
     }
 
     @Test fun cancelMissingFileAndPermissionAreNotRetried() {
