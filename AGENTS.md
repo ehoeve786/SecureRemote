@@ -79,7 +79,7 @@ Android application, namespace and `applicationId` `com.secrm`. Sources under `a
 | `ui/SensitiveClip.kt` | `sensitiveClip` (sets `IS_SENSITIVE`) and `Context.copyToClipboard`, which every copy button uses (`sensitive = false` only for public values: URLs, public keys, paths). |
 | `ui/KeystoreRecoveryPrompt.kt` | Shown when the encrypted store cannot be opened. |
 | `ui/common/States.kt` | Empty / error / not-connected `StateMessage`. |
-| `ui/dashboard/DashboardScreen.kt` | Host list and edit sheet (route, MCP exec/read, IP rediscover). The sheet validates on Save (`FormField`): each problem is shown on its field and the sheet scrolls to the first; Save never fails silently. |
+| `ui/dashboard/DashboardScreen.kt` | Host list and edit sheet (route, MCP exec/read, IP rediscover). A connect stays on Hosts (owner's choice): the connected card offers Terminal and Files; nothing navigates by itself. The sheet validates on Save (`FormField`): each problem is shown on its field and the sheet scrolls to the first; Save never fails silently. |
 | `ui/terminal/TerminalScreen.kt` | Shell tab. |
 | `ui/terminal/SnippetSheet.kt` | Pick or edit a snippet to insert. |
 | `ui/terminal/PortForwardSheet.kt` | Local forwards on the live SSH session. |
@@ -235,6 +235,7 @@ Removing either step will fail the instrumented job again on stock runners. The 
 
 Squash-merge subjects, newest first. Do not treat this as a changelog.
 
+- **#103** — connection form shows what is missing on Save; refused login says "Authentication failed for user@host"; exit status read after the channel closes (no more `exit -1` for jobs); emulator test timeouts, logs on cancel, image-pull retries.
 - **#102** — emulator UI and flow tests in CI; navigation waits for STARTED (crash on destroy after a background connect); paste stall watchdog (60 s); Google Maven Central mirror.
 - **#101** — transfer retries are progress-based (stop after 3 attempts with no new bytes, backoff max 30 s); a stopped transfer keeps its partial and offers Resume; Cancel asks before deleting it; errors give the total copied vs the size.
 - **#100** — large transfers resume after a lost connection (5 tries; a paste continues from what the destination holds); check 7 root cause for uploads recorded (router `nf_conntrack_tcp_be_liberal`).

@@ -4,6 +4,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import com.secrm.TestEnv.clickText
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import org.junit.Assert.assertTrue
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -51,9 +53,11 @@ class HostFlowTest {
         ui.clickText("Trust and connect")
         TestEnv.waitFor("hostA connected") { TestEnv.app.sessions.connected.value.any { it.name == "hostA" } }
         assertNotNull("key pinned", TestEnv.app.connections.find("hostA")?.hostKey)
-        // A connect opens the terminal; the host list shows the host as connected.
-        ui.onNode(hasText("Hosts") and isSelectable()).performClick()
+        // A connect stays on Hosts (owner request): the card shows the host as connected, with Terminal and Files to pick.
         ui.waitUntil(10_000) { ui.onAllNodes(hasText("Connected")).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNode(hasText("Hosts") and isSelectable()).assertIsSelected()
+        assertTrue(ui.onAllNodes(hasText("Terminal"), useUnmergedTree = true).fetchSemanticsNodes().size >= 2) // tab + card button
+        assertTrue(ui.onAllNodes(hasText("Files"), useUnmergedTree = true).fetchSemanticsNodes().size >= 2)
 
         // A job on the host follows a rename.
         TestEnv.app.jobs.add("uptime", "hostA", "uptime", 15, false)
