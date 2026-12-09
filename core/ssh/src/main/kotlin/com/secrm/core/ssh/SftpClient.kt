@@ -66,8 +66,7 @@ class SftpClient(private val ssh: SshClientManager, private val idleMs: Long = 6
                     try { block(ch) } catch (t: Throwable) {
                         if (!ch.isConnected) channel = null
                         // The session under the channel ended: say why, instead of only JSch's "inputstream is closed".
-                        val ended = aux?.takeIf { !it.isConnected }
-                        if (ended != null) throw IOException("SFTP session ended: ${ssh.endReason(ended) ?: "no reason given"}", t)
+                        sessionEnd(ch)?.let { throw IOException("SFTP session ended: $it", t) }
                         throw t
                     }
                 }
@@ -83,6 +82,18 @@ class SftpClient(private val ssh: SshClientManager, private val idleMs: Long = 6
             delay(idleMs)
             lock.withLock { if (active.get() == 0) closeChannel() }
         }
+    }
+
+    /**
+     * Why the session under [ch] ended, or null if it is still up. The channel sees its input close a moment before
+     * JSch's read loop logs the reason, so this waits up to [END_REASON_WAIT_MS] for it.
+     */
+    private fun sessionEnd(ch: ChannelSftp): String? {
+        val s = aux ?: return null
+        if (ch.isConnected && s.isConnected) return null
+        val deadline = System.currentTimeMillis() + END_REASON_WAIT_MS
+        while (ssh.endReason(s) == null && System.currentTimeMillis() < deadline) Thread.sleep(20)
+        return ssh.endReason(s) ?: if (s.isConnected) null else "no reason given"
     }
 
     private fun closeChannel() { runCatching { channel?.disconnect() }; aux?.let(ssh::releaseAux); channel = null; aux = null }
@@ -232,6 +243,7 @@ class SftpClient(private val ssh: SshClientManager, private val idleMs: Long = 6
     companion object {
         /** In-memory buffer between the two hosts in [stream]. */
         const val PIPE_BYTES = 256 * 1024
+        private const val END_REASON_WAIT_MS = 2_000L
 
         /**
          * Copies [path] on [src] to [to] on [dst] through an in-memory pipe, so the phone holds no copy. [src] and [dst]
