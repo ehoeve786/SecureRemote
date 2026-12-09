@@ -89,4 +89,16 @@ class HostFlowTest {
         ui.onNodeWithText("Save").performScrollTo().performClick()
         TestEnv.waitFor("saved host") { TestEnv.app.connections.find("GitHub") != null }
     }
+
+    /** A refused login is shown on the Hosts screen, not just a card going back to Offline (owner report, check 3). */
+    @Test fun aWrongPasswordSaysAuthenticationFailed() {
+        val conn = TestEnv.savedHost("badpw", TestEnv.portA).copy(password = "not-the-password")
+        TestEnv.app.connections.upsert(conn)
+        ui.activityRule.scenario.recreate() // pick up the seeded host
+        ui.clickText("Connect") // the key is already pinned, so no trust prompt
+        ui.waitUntil(30_000) {
+            ui.onAllNodes(hasText("Authentication failed for ${TestEnv.user}@${TestEnv.host}", substring = true), useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+    }
 }

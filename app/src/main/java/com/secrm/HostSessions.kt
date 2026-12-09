@@ -96,7 +96,7 @@ class HostSessions(private val app: SecureRemoteApp) {
             val changed = ssh.state.value as? SshState.HostKeyChanged
             if (changed != null) keyChange.value = KeyChange(conn, changed.pinned, changed.presented)
             val why = when (changed) {
-                null -> (ssh.state.value as? SshState.Error)?.message ?: "SSH connect failed"
+                null -> connectFailure(conn, (ssh.state.value as? SshState.Error)?.message)
                 else -> "Host key for ${conn.name} has changed"
             }
             ssh.shutdown()
@@ -170,4 +170,15 @@ class HostSessions(private val app: SecureRemoteApp) {
     private companion object {
         const val BACKGROUND_IDLE_MS = 10 * 60_000L
     }
+}
+
+/**
+ * What the Hosts screen says when a connect fails. JSch reports a refused login as "Auth fail …" / "Auth cancel",
+ * which owners read as nothing happening; it names the account instead.
+ */
+internal fun connectFailure(conn: SavedConnection, message: String?): String = when {
+    message == null -> "SSH connect failed"
+    message.startsWith("Auth fail", ignoreCase = true) || message.startsWith("Auth cancel", ignoreCase = true) ->
+        "Authentication failed for ${conn.user}@${conn.host}. Check the password or key."
+    else -> message
 }

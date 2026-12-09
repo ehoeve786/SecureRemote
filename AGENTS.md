@@ -34,7 +34,7 @@ Update this section when a path is added, moved, or removed. App unit tests live
 
 ### `app/`
 
-Android application, namespace and `applicationId` `com.secrm`. Sources under `app/src/main/`. Unit tests under `app/src/test`. Emulator UI and flow tests under `app/src/androidTest/kotlin/com/secrm/`: `TestEnv` (test hosts from instrumentation args, toxiproxy cut/heal, store reset), `HostFlowTest` (add host, host-key prompt, trust, rename follows jobs; Save with a missing credential shows what is missing), `PersistenceTest` (jobs and snippets survive recreate), `TransferFlowTest` (upload/download byte-exact via MediaStore URIs; cross-host paste cut by toxiproxy resumes exactly), `McpFlowTest` (local MCP port, `ssh.forward_port`, Rotate token and agent Revoke close it, audit redacts).
+Android application, namespace and `applicationId` `com.secrm`. Sources under `app/src/main/`. Unit tests under `app/src/test`. Emulator UI and flow tests under `app/src/androidTest/kotlin/com/secrm/`: `TestEnv` (test hosts from instrumentation args, toxiproxy cut/heal, store reset), `HostFlowTest` (add host, host-key prompt, trust, rename follows jobs; Save with a missing credential shows what is missing; a wrong password shows "Authentication failed"), `PersistenceTest` (jobs and snippets survive recreate), `TransferFlowTest` (upload/download byte-exact via MediaStore URIs; cross-host paste cut by toxiproxy resumes exactly), `McpFlowTest` (local MCP port, `ssh.forward_port`, Rotate token and agent Revoke close it, audit redacts).
 
 | Path | What it is |
 | --- | --- |
@@ -52,7 +52,7 @@ Android application, namespace and `applicationId` `com.secrm`. Sources under `a
 | --- | --- |
 | `SecureRemoteApp.kt` | `Application`. Builds the encrypted store, tunnels, OAuth, repositories, `CallDispatcher`, audit sink, and `SshTools.register`. |
 | `MainActivity.kt` | Launcher. Compose content, screenshot policy, starts MCP when Tailscale is enabled. `FragmentActivity` so biometric prompt can run. |
-| `HostSessions.kt` | `HostSession` / `HostSessions`: one SSH client, terminal bridge, and SFTP controller per connected host. Background idle close (see Battery and memory). |
+| `HostSessions.kt` | `HostSession` / `HostSessions`: one SSH client, terminal bridge, and SFTP controller per connected host. Background idle close (see Battery and memory). `connectFailure` words a failed connect for the Hosts screen ("Authentication failed for user@host…" for JSch's "Auth fail"); the screen scrolls to its error banner. Test: `app/src/test/.../ConnectFailureTest`. |
 | `data/ConnectionRepository.kt` | Saved hosts in the encrypted store. Implements `SavedConnections`. |
 | `data/KeyRepository.kt` | Saved private keys (PEM stored separately from the key list). |
 | `data/AgentTokens.kt` | Named MCP bearer tokens; only SHA-256 is stored. |

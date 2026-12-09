@@ -55,6 +55,7 @@ fun DashboardScreen(
     val activity = LocalContext.current as FragmentActivity
 
     var connections by remember { mutableStateOf(app.connections.list()) }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     var editing by remember { mutableStateOf<SavedConnection?>(null) }
     var showForm by remember { mutableStateOf(false) }
     var connecting by remember { mutableStateOf<String?>(null) }
@@ -98,7 +99,11 @@ fun DashboardScreen(
                     action = "Add host" to { editing = null; showForm = true },
                 )
             } else {
+                // The error banner is the list's first item; bring it into view, or a failed connect further down
+                // the list looks like nothing happened.
+                LaunchedEffect(connectError) { if (connectError != null) listState.animateScrollToItem(0) }
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
                         start = Space.screenPadding,
