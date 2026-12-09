@@ -5,7 +5,9 @@ import org.junit.Test
 
 class McpAuthTest {
     private val remoteTokens = setOf("remote-token")
-    private val auth = McpAuth(7823, 7824, "local-token", { setOf("*.ts.net", "example.org") }) { it in remoteTokens }
+    private val auth = McpAuth(7823, 7824, "local-token", { setOf("*.ts.net", "example.org") }) {
+        if (it in remoteTokens) "mcp" else null
+    }
 
     private fun check(port: Int, host: String?, origin: String? = null, authorization: String?) =
         auth.check(port, host, origin, authorization)
@@ -61,8 +63,8 @@ class McpAuthTest {
         assertEquals(2, lookups)
     }
 
-    @Test fun unnamedRemoteBearerIsAcceptedWithoutAName() {
-        assertEquals(McpAuth.Decision.Allow(), check(7824, "box.ts.net", authorization = "Bearer remote-token"))
+    @Test fun remoteBearerIsAcceptedWithTheNameClientOfGives() {
+        assertEquals(McpAuth.Decision.Allow("mcp"), check(7824, "box.ts.net", authorization = "Bearer remote-token"))
     }
 
     @Test fun unknownPortIsForbidden() {

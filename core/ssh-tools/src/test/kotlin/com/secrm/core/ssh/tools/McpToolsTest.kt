@@ -32,7 +32,7 @@ class McpToolsTest {
 
     private fun call(vararg conns: SavedConnection, tool: String, args: JsonObject, downloads: Boolean = true): ToolResult {
         val dispatcher = CallDispatcher().also {
-            SshTools.register(it, FakeSaved(conns.toList()), SshClientManager(), { snippets },
+            SshTools.register(it, FakeSaved(conns.toList()), { SshClientManager() }, { snippets },
                 downloadDir = if (downloads) ({ java.io.File("unused") }) else null)
         }
         return runBlocking { dispatcher.dispatch(Session("t", "test"), tool, args) }

@@ -102,6 +102,8 @@ class HostSessions(private val app: SecureRemoteApp) {
             return why
         }
         find(conn.name)?.close() // a dropped session under the same name
+        // The only client with the dead-link poll: its state is on screen. Not while the app is away.
+        ssh.setWatchdog(onScreen)
         all.update { list -> list.filter { it.name != conn.name } + HostSession(conn.name, ssh, app) }
         select(conn.name)
         return null
@@ -121,7 +123,7 @@ class HostSessions(private val app: SecureRemoteApp) {
         // The same routes as a connect: the pinned route if there is one, else direct, then the fallback.
         val routes = if (conn.via != null) listOf(conn.via) else listOfNotNull(null, conn.fallbackVia)
         for (route in routes) {
-            val probe = app.newClient(watch = false)
+            val probe = app.newClient()
             val key = try { probe.scanHostKey(conn.host, conn.port, route) } finally { probe.shutdown() }
             if (key != null) return key
         }
@@ -136,12 +138,15 @@ class HostSessions(private val app: SecureRemoteApp) {
     }
 
     private var backgroundClose: Job? = null
+    /** Whether the app is on screen, so a host connected now knows whether to poll its link. */
+    @Volatile private var onScreen = true
 
     /**
      * The app left the screen: stop polling the links, and after [BACKGROUND_IDLE_MS] close every host that has no
      * port forward or file transfer, so idle sessions stop waking the radio with keepalives.
      */
     fun onBackground() {
+        onScreen = false
         all.value.forEach { it.ssh.setWatchdog(false) }
         backgroundClose?.cancel()
         backgroundClose = scope.launch {
@@ -157,6 +162,7 @@ class HostSessions(private val app: SecureRemoteApp) {
 
     /** The app is on screen again: keep the hosts, and resume checking their links. */
     fun onForeground() {
+        onScreen = true
         backgroundClose?.cancel(); backgroundClose = null
         all.value.forEach { it.ssh.setWatchdog(true) }
     }

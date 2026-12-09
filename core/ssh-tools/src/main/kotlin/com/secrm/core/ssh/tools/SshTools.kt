@@ -53,18 +53,15 @@ object SshTools {
     fun register(
         dispatcher: CallDispatcher,
         saved: SavedConnections,
-        ssh: SshClientManager,
+        /** Builds a separate client per pooled session, so MCP neither replaces nor drops the app's live one. */
+        newClient: () -> SshClientManager,
         commands: () -> List<NamedCommand> = { emptyList() },
         /** Phone folder that ssh.download writes under; null leaves the tool unavailable. */
         downloadDir: (() -> File)? = null,
         /** Told about each file ssh.download saved, e.g. so the media index lists it. */
         onDownloaded: (List<File>) -> Unit = {},
     ): McpSessionPool {
-        val pool = McpSessionPool(CoroutineScope(Dispatchers.IO + SupervisorJob()), saved) {
-            // A separate client, so this neither replaces nor drops the app's live session.
-            // No dead-link poll: the pool checks the session on each use and when it reaps.
-            SshClientManager(watch = false).apply { proxy = ssh.proxy }
-        }
+        val pool = McpSessionPool(CoroutineScope(Dispatchers.IO + SupervisorJob()), saved, newClient = newClient)
 
         dispatcher.register(
             ToolSpec(
