@@ -235,6 +235,7 @@ Removing either step will fail the instrumented job again on stock runners. The 
 
 Squash-merge subjects, newest first. Do not treat this as a changelog.
 
+- **#102** — emulator UI and flow tests in CI; navigation waits for STARTED (crash on destroy after a background connect); paste stall watchdog (60 s); Google Maven Central mirror.
 - **#101** — transfer retries are progress-based (stop after 3 attempts with no new bytes, backoff max 30 s); a stopped transfer keeps its partial and offers Resume; Cancel asks before deleting it; errors give the total copied vs the size.
 - **#100** — large transfers resume after a lost connection (5 tries; a paste continues from what the destination holds); check 7 root cause for uploads recorded (router `nf_conntrack_tcp_be_liberal`).
 - **#99** — diagnostics for large SFTP transfers that fail after a few seconds (session-end reason, tunnel read errors passed on, side-attributed cross-host copy errors); 1.0.489 phone checks recorded.
@@ -257,7 +258,7 @@ Squash-merge subjects, newest first. Do not treat this as a changelog.
 - Kotlin official style (`gradle.properties`). New UI goes under `app/src/main/java/com/secrm/ui/<area>/`.
 - New MCP tools: add a `ToolSpec` + handler in `SshTools.register`, route through `onConnection` so the exec/read flag and redaction apply, and cover them in `core/ssh-tools/src/test`.
 - Unit tests: `core/*/src/test`, plus `app/src/test` for MCP prefs, the boot-start action filter, the idle deadline, the SFTP progress gate, and `StoredList`. JVM tests cover OAuth, auth, the HTTP server, protocol mapping, SSH/SFTP against Apache SSHD, routes, and redact. `./gradlew testDebugUnitTest`.
-- Instrumented tests: `core/security/src/androidTest` (`EncryptedConfigStore`, needs Android Keystore) and `core/terminal/src/androidTest` (`TerminalThroughput`). They are not part of the unit-test step. App UI/flow tests on the emulator are planned (HANDOFF to-do 7). Whatever the emulator cannot reach (Tailscale, real hosts, Samsung behaviour) is in HANDOFF "On-device tests (PocketPilot)", run only when the owner says they are free.
+- Instrumented tests: `core/security/src/androidTest` (`EncryptedConfigStore`, needs Android Keystore) and `core/terminal/src/androidTest` (`TerminalThroughput`). They are not part of the unit-test step. App UI/flow tests run on the emulator in CI (`app/src/androidTest`, #102). Whatever the emulator cannot reach (Tailscale, real hosts, Samsung behaviour) is in HANDOFF "On-device tests (PocketPilot)", run only when the owner says they are free.
 - `core:gonet` changes need `go test` in `core/gonet/go`. Do not add a second Go runtime.
 - `.cxx/` is gitignored native build output. So are `*.keystore`, `*.jks`, and `signing.jks`.
 
