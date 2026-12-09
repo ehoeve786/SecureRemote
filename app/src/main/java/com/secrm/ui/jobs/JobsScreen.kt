@@ -9,6 +9,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import android.widget.Toast
 import androidx.compose.ui.platform.LocalContext
 import com.secrm.SecureRemoteApp
 import com.secrm.data.Job
@@ -64,7 +65,10 @@ fun JobsScreen(app: SecureRemoteApp, onBack: () -> Unit) {
                 Text("No jobs yet. Add one below.", style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            items(jobs, key = { it.id }) { job -> JobRow(job, onDelete = { app.jobs.delete(job.id); changed() }) }
+            items(jobs, key = { it.id }) { job -> JobRow(job, onDelete = {
+                if (!app.jobs.delete(job.id)) Toast.makeText(ctx, NOT_SAVED, Toast.LENGTH_LONG).show()
+                changed()
+            }) }
 
             item {
                 HorizontalDivider()
@@ -119,8 +123,9 @@ fun JobsScreen(app: SecureRemoteApp, onBack: () -> Unit) {
                 PillButton("Add job", PillStyle.Primary,
                     enabled = name.isNotBlank() && host != null && command.isNotBlank(),
                     modifier = Modifier.fillMaxWidth(), onClick = {
-                        app.jobs.add(name, host!!, command, every, notifyAlways)
-                        name = ""; command = ""
+                        // Kept in the form when not saved, so nothing typed is lost.
+                        if (app.jobs.add(name, host!!, command, every, notifyAlways)) { name = ""; command = "" }
+                        else Toast.makeText(ctx, NOT_SAVED, Toast.LENGTH_LONG).show()
                         changed()
                     })
             }
@@ -146,3 +151,5 @@ private fun JobRow(job: Job, onDelete: () -> Unit) {
         }
     }
 }
+
+private const val NOT_SAVED = "Not saved: the stored jobs can't be read, or storage needs a reset"

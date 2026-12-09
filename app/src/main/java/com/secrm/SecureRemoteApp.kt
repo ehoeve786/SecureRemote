@@ -17,7 +17,9 @@ import com.secrm.core.tunnel.TailscaleTunnel
 import com.secrm.core.tunnel.WireGuardTunnel
 import com.secrm.core.tunnel.Tunnel
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import com.secrm.data.ConnectionRepository
@@ -48,8 +50,28 @@ class SecureRemoteApp : Application() {
     lateinit var jobs: JobStore; private set
     /** MCP's pooled SSH sessions; closed, with their forwards, when MCP is stopped or a client is revoked. */
     lateinit var mcpSessions: com.secrm.core.ssh.tools.McpSessionPool; private set
+    /** Counts saves dropped because the secure store needs a reset; [com.secrm.ui.KeystoreRecoveryPrompt] tells the owner. */
+    val droppedWrites = MutableStateFlow(0)
     /** The connected hosts, each with its own shell and file browser. */
     val sessions by lazy { HostSessions(this) }
+
+    /**
+     * Every way a credential stops working goes through here, so each one also ends MCP's pooled SSH sessions and
+     * their port forwards at once (they are shared, so other clients' forwards end too) instead of after 30 min idle.
+     */
+    fun revokeAgent(id: String) = revoking { agents.revoke(id) }
+    fun disconnectAiClients() = revoking { oauth.revokeAll() }
+    /** Replaces the static remote bearer and returns the new one. */
+    fun rotateMcpBearer(): String = revoking { McpServerService.newSecret().also { config.mcpBearerToken = it } }
+    /** Wipes the unreadable store (every token and grant with it). */
+    fun resetStorage() = revoking {
+        oauth.revokeAll()
+        config.resetStorage()
+        // The tunnel's cached "has config" flag and key must go too; the saved config it refers to is gone.
+        wireguard.forget()
+    }
+
+    private inline fun <T> revoking(block: () -> T): T = try { block() } finally { mcpSessions.closeAll() }
 
     /** A new SSH client that goes through the private network when a connection asks for it. */
     fun newClient(): SshClientManager = SshClientManager().apply {
@@ -66,7 +88,7 @@ class SecureRemoteApp : Application() {
     override fun onCreate() {
         super.onCreate()
         org.connectbot.terminal.NativeLibraryFallback.dir = codeCacheDir
-        config = EncryptedConfigStore(this)
+        config = EncryptedConfigStore(this).apply { onWriteDropped = { droppedWrites.update { it + 1 } } }
         ui = com.secrm.data.UiPrefs(this)
         mcp = McpPrefs(this)
         // Disabled in the manifest until the owner opts in, so boot does not start this process otherwise.
