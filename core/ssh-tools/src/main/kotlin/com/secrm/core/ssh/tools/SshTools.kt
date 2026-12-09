@@ -111,7 +111,7 @@ object SshTools {
                         // A pty, so a timed-out command gets ^C and stops. Output then has CRLF line endings, and stderr is merged into stdout.
                         val r = client.execResult(cmd, pty = true)
                         val out = r.stdout + if (r.stderr.isNotBlank()) "\n[stderr]\n${r.stderr}" else ""
-                        ToolResult.ok("$out\n[exit ${r.exitCode}]")
+                        ToolResult.ok("$out\n[exit ${if (r.exitKnown) r.exitCode else "unknown"}]")
                     }
                 }
             }
@@ -250,7 +250,7 @@ object SshTools {
                     return onConnection(saved, pool, args, Need.READ, READ_TIMEOUT_MS) { client ->
                         // One byte past the cap tells us whether the file was cut short.
                         val r = client.execResult("head -c ${max + 1} -- ${shellQuote(path)}")
-                        if (r.exitCode != 0) return@onConnection commandFailed(r)
+                        if (r.exitKnown && r.exitCode != 0) return@onConnection commandFailed(r)
                         val bytes = r.stdout.toByteArray(Charsets.UTF_8)
                         val truncated = bytes.size > max
                         val content = if (truncated) bytes.copyOf(utf8SafeLength(bytes, max)).decodeToString() else r.stdout
@@ -330,7 +330,7 @@ object SshTools {
                     val lines = args.long("lines", 100L, 1L..2_000L).toInt()
                     return onConnection(saved, pool, args, Need.READ, READ_TIMEOUT_MS) { client ->
                         val r = client.execResult("tail -n $lines -- ${shellQuote(path)}")
-                        if (r.exitCode != 0) return@onConnection commandFailed(r)
+                        if (r.exitKnown && r.exitCode != 0) return@onConnection commandFailed(r)
                         ToolResult.ok(buildJsonObject {
                             put("path", path)
                             put("lines", lines)
@@ -397,7 +397,7 @@ object SshTools {
                         val r = client.execResult(
                             "systemctl show -p LoadState,ActiveState,SubState,MainPID,UnitFileState $unit"
                         )
-                        if (r.exitCode != 0) return@onConnection commandFailed(r)
+                        if (r.exitKnown && r.exitCode != 0) return@onConnection commandFailed(r)
                         val props = parseShow(r.stdout)
                         ToolResult.ok(buildJsonObject {
                             put("unit", unit)

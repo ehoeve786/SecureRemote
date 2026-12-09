@@ -56,6 +56,40 @@ private class EchoShell : Command {
 }
 
 /**
+ * An exec command for the test server: `true` exits 0, `false` exits 1, `echo X` prints X and exits 0. Like a real
+ * sshd it sends the output's EOF first and the exit status a moment later, which is the order that made fast
+ * commands read JSch's -1 when the status was taken before the channel closed.
+ */
+private class FakeExec(private val command: String) : Command {
+    private lateinit var output: OutputStream
+    private var exit: ExitCallback? = null
+
+    override fun setInputStream(input: InputStream) {}
+    override fun setOutputStream(output: OutputStream) { this.output = output }
+    override fun setErrorStream(err: OutputStream) {}
+    override fun setExitCallback(callback: ExitCallback) { exit = callback }
+
+    override fun start(channel: ChannelSession, env: Environment) {
+        thread(isDaemon = true) {
+            val code = when {
+                command == "true" -> 0
+                command == "false" -> 1
+                command.startsWith("echo ") -> { output.write((command.removePrefix("echo ") + "\n").toByteArray()); 0 }
+                else -> 127
+            }
+            output.flush()
+            // EOF now; the exit status follows. sendEof is protected; closing the stream does not send EOF by itself.
+            org.apache.sshd.common.channel.AbstractChannel::class.java.getDeclaredMethod("sendEof")
+                .apply { isAccessible = true }.invoke(channel)
+            Thread.sleep(300)
+            exit?.onExit(code)
+        }
+    }
+
+    override fun destroy(channel: ChannelSession) {}
+}
+
+/**
  * Runs the client against an in-process OpenSSH-compatible server (password auth, a shell and the
  * SFTP subsystem), so the same SSH session carries a terminal and SFTP at once, as on a real host.
  */
@@ -110,6 +144,7 @@ class SshIntegrationTest {
             fileSystemFactory = VirtualFileSystemFactory(root)
             subsystemFactories = listOf(SftpSubsystemFactory())
             shellFactory = ShellFactory { EchoShell() }
+            commandFactory = org.apache.sshd.server.command.CommandFactory { _, cmd -> FakeExec(cmd) }
         }
         server.start()
         ssh = SshClientManager()
@@ -348,6 +383,17 @@ class SshIntegrationTest {
         } finally {
             other.shutdown()
         }
+    }
+
+    @Test fun execReportsTheRealExitStatusEvenWhenItFollowsTheOutput() = runBlocking {
+        connectOrFail()
+        val ok = ssh.execResult("true")
+        assertEquals(0, ok.exitCode)
+        assertTrue(ok.exitKnown)
+        assertEquals(1, ssh.execResult("false").exitCode)
+        val echo = ssh.execResult("echo up 30 days")
+        assertEquals("up 30 days\n", echo.stdout)
+        assertEquals(0, echo.exitCode)
     }
 
     @Test fun forwardsReportHowLongTheyHaveBeenIdle() = runBlocking {

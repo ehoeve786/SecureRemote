@@ -58,7 +58,9 @@ class JobWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
                 val (ok, summary) = try {
                     val r = withTimeout(JOB_TIMEOUT_MS) { client.execResult(job.command) }
                     val output = Redact.text(r.stdout + r.stderr, secrets).trim()
-                    (r.exitCode == 0) to "exit ${r.exitCode}" + if (output.isEmpty()) "" else ": ${output.take(200)}"
+                    // A missing exit status is not a failure: the command ran and its output is shown.
+                    val status = if (r.exitKnown) "exit ${r.exitCode}" else "exit status unknown"
+                    (!r.exitKnown || r.exitCode == 0) to status + if (output.isEmpty()) "" else ": ${output.take(200)}"
                 } catch (t: Exception) {
                     false to Redact.text(t.message ?: "job failed", secrets)
                 }
