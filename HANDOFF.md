@@ -1,6 +1,6 @@
 # HANDOFF.md
 
-Handoff notes for the next agent or model working on SecureRemote (Claude, Grok, Codex or anyone else). It should be enough to pick up cold. Read `AGENTS.md` first: it is the detailed map of the tree, the security rules, and CI. This file covers what was done, where things stand, the ordered to-do list, open decisions, and how to build and release. **Last updated: 2026-12-09 ≈22:55 Z** (base `main` `d176869`).
+Handoff notes for the next agent or model working on SecureRemote (Claude, Grok, Codex or anyone else). It should be enough to pick up cold. Read `AGENTS.md` first: it is the detailed map of the tree, the security rules, and CI. This file covers what was done, where things stand, the ordered to-do list, open decisions, and how to build and release. **Last updated: 2026-12-09 ≈23:45 Z** (base `main` `6a702bc`).
 
 **Keep this file and `AGENTS.md` current after every piece of work**, in the same change. That is a standing instruction from the owner.
 
@@ -22,16 +22,19 @@ Timestamps are UTC. Exact ones come from GitHub (PR merge times, commit dates). 
 | 2026-12-07 14:48 Z | #94 `96cf470` | CI builds are named `1.0.<run>-<short sha>` (`versionName`) and Settings → About shows it, so the build on a phone can be identified. `versionCode` stays the run number. Local builds are `1.0.0-dev`. |
 | 2026-12-07 ≈16:15 Z | — | Installed build confirmed on the phone: `1.0.462-228e175` (versionCode 462). Same app code as #94; the commits after #94 are docs-only. |
 | 2026-12-07 ≈17:35 Z | — | Read-only review of PRs, review comments, CI and this file: no open PRs, issues or review comments; CI green through run 471 (`13c8898`). Nothing changed. (Grok, Secure Remote bot) |
-| 2026-12-09 00:03 Z | branch `ccr-4bd8d13b-tc9mgo` (not merged) | Cleanup review of #93/#94 (`/simplify`): the dead-link poll is off by default and only `HostSessions` turns it on (the `watch` parameter is gone); `SshTools.register` takes a client factory; `McpAuth` lost its unused `remoteToken` path, so `clientOf` is the only remote check; typed `EncryptedConfigStore.bitwardenRemoved`. No behaviour change except that a host connected while the app is in the background no longer polls. |
+| 2026-12-09 00:03 Z | branch `ccr-4bd8d13b-tc9mgo` (merged as #95; branch deleted) | Cleanup review of #93/#94 (`/simplify`): the dead-link poll is off by default and only `HostSessions` turns it on (the `watch` parameter is gone); `SshTools.register` takes a client factory; `McpAuth` lost its unused `remoteToken` path, so `clientOf` is the only remote check; typed `EncryptedConfigStore.bitwardenRemoved`. No behaviour change except that a host connected while the app is in the background no longer polls. |
 | 2026-12-09 ≈00:30 Z | #95 `2fe257f` | Cleanup of #93/#94: dead-link poll off by default (only `HostSessions` turns it on), `SshTools.register` takes a client factory, `McpAuth` has one remote check (`clientOf`), typed `bitwardenRemoved`. |
-| 2026-12-09 00:18 Z | branch `claude/repo-simplify` (not merged) | Repo-wide cleanup (`/simplify`): shared `authFor`, `shellQuote`, `Bytes.kt` hex/hash/token helpers, `localIpv4Addresses`/`isPrivateIpv4`, `copyToClipboard`, `ensureChannel`; dropped unused SSH state, legacy `ssh.*` accessors and `Tunnel.State.Failed.details`; provider queries off the main thread on upload; the IME and SFTP selection no longer recompose per frame/progress tick; `ssh.download` scans only its own files. |
+| 2026-12-09 00:18 Z | branch `claude/repo-simplify` (merged as #96; branch deleted) | Repo-wide cleanup (`/simplify`): shared `authFor`, `shellQuote`, `Bytes.kt` hex/hash/token helpers, `localIpv4Addresses`/`isPrivateIpv4`, `copyToClipboard`, `ensureChannel`; dropped unused SSH state, legacy `ssh.*` accessors and `Tunnel.State.Failed.details`; provider queries off the main thread on upload; the IME and SFTP selection no longer recompose per frame/progress tick; `ssh.download` scans only its own files. |
+| 2026-12-09 01:57 Z | #96 `fa4203e` | The `claude/repo-simplify` cleanup above, merged: shared auth, quoting, hashing and clipboard helpers; dead code dropped. |
 | 2026-12-09 ≈11:45 Z | #97 | Gradle wrapper pinned to 9.7.1 (`distributionSha256Sum` checked against services.gradle.org); CI calls `./gradlew` and `setup-gradle` only caches. Verified: `./gradlew clean testDebugUnitTest assembleDebug` passes on the Builds environment (JDK 17), 143 unit tests. Owner request via Dispatcher. |
 | 2026-12-09 ≈11:50 Z | #98 | To-do 6, all items, at the owner's request. Unit tests pass locally (`./gradlew testDebugUnitTest assembleDebug`). |
 | 2026-12-09 ≈18:20 Z | #99 | Phone checks on 1.0.489 recorded (to-do 6). Large SFTP transfers fail after a few seconds (session ends, likely on the tunnel route); #99 makes that failure name its cause (`SFTP session ended: <reason>`, tunnel read errors passed on, side-attributed cross-host copy errors). Root cause still open. |
 | 2026-12-09 ≈20:40 Z | #100 | Check 7 root cause for uploads (router conntrack `be_liberal`, fixed on the router); large transfers resume after a lost connection (`SftpClient.retrying`/`streamResuming`, 5 tries); the SFTP channel is dropped after a local failure. |
 | 2026-12-09 ≈21:20 Z | #101 `d15a597` | Owner request after the 1.0.503 retest: retries are progress-based (no fixed count; stop after 3 tries in a row with no new bytes; backoff 1 s after progress, 2/4/… s, max 30 s); a stopped transfer keeps its partial and the snackbar offers **Resume**; Cancel asks "Stop, keep partial" / "Delete partial" / "Keep going"; errors say "Stopped at 107.3 MB of 150.0 MB after N tries: …". Same rules for paste, phone upload/download, folder upload and folder save. 172 unit tests pass. |
 | 2026-12-09 ≈22:49 Z | #102 `d176869` | To-do 7: emulator UI and flow tests in CI (6 app tests, test SSH hosts with toxiproxy), plus real app fixes they found: navigating while the activity is stopped crashed on destroy (navigation now waits for STARTED); a paste stuck on a dead SFTP channel hung forever (60 s stall watchdog, `SftpClient.abort`). Google's Maven Central mirror first. |
-| 2026-12-09 ≈22:55 Z | follow-up PR (branch `claude/form-validation`) | Connection form shows what is missing on Save; a refused login says "Authentication failed for user@host"; exit status read after the channel closes (jobs no longer report `exit -1`); emulator test timeouts and logs on cancel. |
+| 2026-12-09 23:19 Z | #103 `6a702bc` | Connection form shows what is missing on Save; a refused login says "Authentication failed for user@host"; exit status read after the channel closes (jobs no longer report `exit -1`); emulator test timeouts and logs on cancel; Docker image pulls retried. |
+| 2026-12-09 ≈23:20 Z | #104 (open) | "Stay on Hosts after connecting", branch `claude/stay-on-hosts`. Not merged; needs the owner's review. |
+| 2026-12-09 ≈23:45 Z | docs | This file and `AGENTS.md` brought up to date after #103 (owner asked via Dispatcher: "apply all proposals"). C3X notes and Related repos restored. |
 
 What #92 changed. The review behind it was sent ≈2026-12-04 16:25 Z; PR opened 2026-12-04 17:25 Z.
 
@@ -45,12 +48,12 @@ What #92 changed. The review behind it was sent ≈2026-12-04 16:25 Z; PR opened
 
 ### Current state
 
-- `main` CI is green (build, instrumented, publish) through run 489 (`c12b4cc`, #98).
-- **On the phone:** `1.0.503-f082cde` (#100), used for the check 7 retest ≈2026-12-09 21:10 Z (Dispatcher). Before that `1.0.489-c12b4cc`, confirmed ≈17:30 Z (PocketPilot `app_list`). To check again: Settings → About shows `versionName`, or `adb shell cmd package list packages --show-versioncode com.secrm` gives the versionCode (= CI run number).
-- **Latest APK** at `https://github.com/ehoeve786/SecureRemote/releases/download/latest/SecureRemote.apk` is from the newest `main` build. Build 489 (`c12b4cc`, #98) is the current app code; a later build that changes only `HANDOFF.md` and `AGENTS.md` changes nothing on the phone.
+- `main` CI is green (build, instrumented, publish) through run 525 (`d176869`, #102). Run 530 (`6a702bc`, #103) was running at ≈23:20 Z; #103's last PR runs (528, 529) were green.
+- **On the phone:** `1.0.510-d15a597` (#101), used for checks 3 and 4 ≈2026-12-09 22:09–22:23 Z (Dispatcher). Earlier: `1.0.503-f082cde` (#100) for the check 7 retest ≈21:10 Z, and `1.0.489-c12b4cc` ≈17:30 Z. #102 and #103 are not on the phone yet. To check again: Settings → About shows `versionName`, or `adb shell cmd package list packages --show-versioncode com.secrm` gives the versionCode (= CI run number).
+- **Latest APK** at `https://github.com/ehoeve786/SecureRemote/releases/download/latest/SecureRemote.apk` is from the newest `main` build. Build 530 (`6a702bc`, #103) is the current app code once published; a later build that changes only `HANDOFF.md` and `AGENTS.md` changes nothing on the phone.
 - **Version scheme (#94):** `versionName` = `1.0.<GITHUB_RUN_NUMBER>-<first 7 of GITHUB_SHA>`, `versionCode` = `GITHUB_RUN_NUMBER` (always increases, so a new build installs over an old one). Local builds are `1.0.0-dev` / 1. A build on the phone maps to a commit through its sha.
-- No open PRs, no open issues.
-- Remote branches: `main` only. `claude/handoff-update` and the unmerged `ccr-8084a41b-x8ln76` (`93e2f8e`, "Add option to log full commands in the MCP audit log", 2026-11-17) were deleted from GitHub on 2026-12-07.
+- Open PRs: #104 "Stay on Hosts after connecting" (`claude/stay-on-hosts`). No open issues.
+- Remote branches: `main` and `claude/stay-on-hosts`. `ccr-4bd8d13b-tc9mgo` and `claude/repo-simplify` were merged as #95 and #96 and are gone. `claude/handoff-update` and the unmerged `ccr-8084a41b-x8ln76` (`93e2f8e`, "Add option to log full commands in the MCP audit log", 2026-11-17) were deleted from GitHub on 2026-12-07.
 
 ### MCP contract and connection model
 
@@ -63,9 +66,14 @@ What #92 changed. The review behind it was sent ≈2026-12-04 16:25 Z; PR opened
 - Each MCP call runs on a pooled SSH session per saved host (`McpSessionPool`): it is reused across calls, closed after 60 s idle (30 min for sessions with forwards), and pinned to the saved host key. A changed host key is refused until the owner trusts the new one in the app.
 - The server runs as a foreground service (`McpServerService`). It stops after the idle timeout (default 30 min), on screen-off if the owner chose that, or on the owner's Stop. When the server is down, clients see connection errors or 502s from the Tailscale proxy (see the bugs below).
 
-### C3X keepalive
+### C3X connection notes
 
-The C3X is a saved host whose sshd uses `ClientAliveInterval 10`, so its sessions drop unless the app probes first. Its keepalive **must be 5 s**. Since #92 the default is 15 s, so set the host to 5 s in the host editor (Keepalive row). *(Reported by the Dispatcher session as set to 5 s; confirm in the app.)*
+The comma C3X (IQ.Pilot) is reached as a saved host in this app. Items marked *(reported)* came from the Dispatcher session and were not verified from this repo's history:
+
+- Keepalive **must be 5 s** for this host. The C3X sshd uses `ClientAliveInterval 10`, and sessions drop when its own probe fires. Since #92 the default is 15 s, so set the host to 5 s in the host editor (Keepalive row). *(Reported as set to 5 s; confirm in the app.)*
+- *(reported)* Log in as user `iq`. `/proc` is mounted `hidepid`, so `ps`/`ssh.list_processes` see only `iq`'s processes. There is no sudo.
+- *(reported)* Python scripts that import `cereal` need `PYTHONPATH` set to the openpilot checkout (for example `PYTHONPATH=/data/openpilot`), because a non-login exec shell does not set it.
+- `dashkitd` lives at `/data/tools/dashkitd.py` on the device and is **not in git**; putting it under version control is tracked in the CANLens HANDOFF.
 
 ### Known bugs and gotchas
 
@@ -80,7 +88,10 @@ The C3X is a saved host whose sshd uses `ClientAliveInterval 10`, so its session
 - `Tunnel.start()` persists the tunnel as enabled, even when the caller is a job, plugin or MCP connect routed through it. This is the review's item 4, intentionally not fixed yet.
 - The vendored termlib (`core/terminal/src/main/java/org/connectbot/terminal`) is locally modified: `TerminalEmulator.close()`, and native calls are no-ops after close. Keep that if termlib is re-vendored.
 - Instrumented CI needs the free-disk step and `disk-size: 4G` (see `AGENTS.md`).
-- Building in a sandbox can fail on Maven Central 429 rate limits. Then CI is the build check.
+- Maven Central answers 429 (Too Many Requests) to busy CI runners and sandboxes. Since #102 `settings.gradle.kts` resolves from Google's Maven Central mirror first; if a sandbox build still fails on 429, CI is the build check.
+- Docker Hub / lscr.io answer `toomanyrequests` to runners pulling the emulator test-host images. Since #103 `test-hosts.sh` pulls with up to 5 tries; a run that still fails there is a registry limit, not a test failure.
+- Phone uploads and downloads have no stall watchdog. A JSch call on a stuck channel can hang while the session still answers keepalives. Only cross-host pastes have the 60 s watchdog (#102). See to-do 8.
+- SFTP download and folder-save partials in `cacheDir/sftp-partial` older than 7 days are deleted at app start (`SftpController.prunePartials`, #92). A Resume (#101) of such a download then starts over. Upload `.part` files and paste partials sit on the server and are not pruned. See to-do 9.
 
 ### TODO (ordered, with acceptance criteria)
 
@@ -140,12 +151,12 @@ Done: #94 version scheme (merged 2026-12-07 14:48 Z); installed build confirmed 
         - With be_liberal=1 (≈20:05 Z, 1.0.498): upload (a) **passed** again (sha256 match, 0 RSTs). Paste (b) NetAlertX → Proxmox **failed** three times, at 148.8, 113.4 and 88.8 MB of 157.3 MB; Proxmox OutRsts rose (+12, +31) and EstabResets +1 each time. Paste (c) Proxmox → Nextcloud **failed** at 142.6 MB; Nextcloud OutRsts +31, EstabResets +3. The router sent no RSTs itself (its OutRsts stayed at 406). A temporary FORWARD `-i tailscale0 ctstate INVALID DROP` rule matched 0 packets, so un-NATed packets from tailscale0 are not the path any more. The rule was removed. Conntrack invalid still rises during transfers.
         - So the router fix cured plain uploads, but pastes, which download from A and upload to B at the same time through the app's Tailscale netstack, still get reset much later (≈90–150 MB in) by an RST that the destination sends. The cause is open. Suspects: the tsnet/gVisor netstack while one leg stalls on the other, or Tailscale path changes. There is no packet capture.
         - Router fix made permanent (≈20:05 Z, owner approved): `net.netfilter.nf_conntrack_tcp_be_liberal=1` in `/etc/sysctl.d/99-conntrack-be-liberal.conf` on the GL.iNet MT-6000. It loads after `10/11-*.conf`, and the path is listed in `/etc/sysupgrade.conf` so firmware upgrades keep it. Live value is 1. This fixes check 7a, phone uploads over Tailscale. Pastes (b)/(c) are still open.
-        - **Built in #100** (owner approved, ≈20:30 Z): auto-retry with resume, described below. Not yet on the phone. *Done when* paste (b)/(c) of the 150 MB file complete with matching `sha256sum`.
+        - **Built in #100** (owner approved, ≈20:30 Z): auto-retry with resume, described below. On the phone as 1.0.503 and used for the passing retest below.
         - Design: auto-retry with resume. A paste checks how much the destination holds, then continues: download from that offset (`get` RESUME/skip) and upload with APPEND, up to N tries, then a final size check. Phone uploads and downloads would retry the same way from their `.part`. This makes large transfers succeed whatever the reset source. A `tcpdump` on a destination host during a paste would find the RST's trigger; it needs a package installed there (owner's call).
         - Retest on 1.0.503-f082cde (#100, ≈21:10 Z, Dispatcher): paste (b) NetAlertX → Proxmox **passed** after 3 retries (157,286,400 bytes, sha256 `ee478858…7a83` identical). Paste (c) Proxmox → Nextcloud **failed** at 107.3 of 150.0 MB on "try 5 of 5": `Copy failed writing the destination after 21730914 bytes … Tunnel read failed … connection reset by peer`, and the 107 MB partial on Nextcloud was deleted (`/tmp/sr-paste` empty), so a retry had to start over.
         - **Passed** (≈22:00 Z, Dispatcher, still on 1.0.503-f082cde, so the old 5-try logic): paste (c) Proxmox → Nextcloud completed on "try 2 of 5"; Nextcloud `big.bin` 157,286,400 bytes, sha256 `ba8e98d6…d109`, identical to the source. With (b) (`nx.bin` `ee478858…` identical) and (a), check 7 is done. Test files removed from Proxmox, NetAlertX, Nextcloud (`/tmp/sr-paste`) and the phone (`up150.bin`). Still to check on the phone once installed: the progress-based retries and Resume (#101, in 1.0.510) and the background-connect navigation crash fix (#102).
         - **Merged in #101** (owner request, ≈21:20 Z; not yet on the phone): `SftpClient.retrying` keeps going while each attempt adds bytes at the destination (`held` probe) and stops after `STALL_LIMIT` (3) dry attempts in a row with `TransferIncomplete` ("Stopped at X of Y after N tries: cause"). Backoff `SftpClient.backoffMs`: 1 s after progress, then 2, 4 … s, capped at 30 s. No total time cap (a transfer that keeps making progress always ends, since the file is finite). Partials are never deleted on failure: the paste destination file, the phone download's cache partial (and its empty target), the upload `.part`, and in folder transfers the current file's partial. Folder upload now also goes through a `.part` renamed when complete, and folder save writes each file to the picked folder only when complete, so neither leaves a truncated file under the real name. The snackbar's **Resume** restarts from the file that stopped (paste: same destination name, `streamResuming(resume = true)`; folders: files already complete are kept). Cancel asks first; only "Delete partial" removes it. `SftpStreamException` now says "after 20.7 MB of this try". `ssh.download` (MCP) is unchanged. Tests: `SftpRetryTest` (progress past any fixed count, 3-dry-attempt stop and message, stall reset, backoff cap), `SshIntegrationTest.aStreamCutOnEveryAttemptKeepsGoingWhileItMakesProgress` (12 MB cut every ≈1.5 MB, > 5 retries, byte-exact) and `aResumedStreamContinuesAPartialFromAnEarlierRun`. *Done when* paste (c) completes with matching `sha256sum` on the phone, and a Cancel → Stop, keep partial → Resume continues from the partial.
-        - *Next:* with the #99 build, repeat (a) and send the snackbar text. Also run one large upload on home Wi-Fi with the host on its direct route (no tunnel): if that works and the tunnel route fails, the tunnel is the cause. *Done when* a 150 MB cross-host paste has a matching `sha256sum` and a cancel leaves no file.
+        - *(Superseded: the "Next" step from #99, repeat (a) and try a direct route, was overtaken by the router finding and the passing retest above. Check 7 is done; the #101 Cancel/Resume behaviour is in to-do 11.)*
      8. **Passed.** Symlinks past 32 [PP + Owner]: on the Proxmox host, `/tmp/lt` with 40 links to `/tmp/lt/t`. Files showed 32 links (`l9`–`l40`) and `t` as folders, `l1`–`l8` as links; tapping `l1` opened it as a folder (`hello.txt`), not the file sheet. Test folder removed.
      9. **Passed** (≈17:33 Z). Audit redaction [PP + Owner]: `ssh.exec` `echo passphrase=abc123` on Proxmox shows in Settings → Audit as `{"command":"[redacted 24 chars]","connection":"Proxmox"}`; every other `ssh.exec` entry is redacted the same way and `ssh.list_connections` has no args. The tool output came back as `passphrase=[REDACTED]` (`SecretText.scrub`).
      - Not checkable without wiping data: "Change not saved" when the keystore is lost. Logs for a failure: `adb logcat -s McpServerService SftpController JobWorker EncryptedConfigStore`.
@@ -174,7 +185,23 @@ Done: #94 version scheme (merged 2026-12-07 14:48 Z); installed build confirmed 
    - CI: `build` also assembles the debug app and test APKs and uploads them; `instrumented` `needs: build`, installs them, and runs everything on one API 34 x86_64 AVD (cached, with a snapshot). It keeps the free-disk step and `disk-size: 4G`, runs on every push and PR, and retries the whole suite once. Expect about +10–15 min.
    - Risks to check first: Go under ARM translation; whether Keystore-bound keys need a screen lock or biometric on the emulator; emulator flakiness.
    - Built: `app/src/androidTest/kotlin/com/secrm/` `TestEnv` (hosts, toxiproxy, helpers), `HostFlowTest`, `PersistenceTest`, `TransferFlowTest`, `McpFlowTest`; `.github/scripts/test-hosts.sh` (linuxserver/openssh-server ×2 with the ssh-tunnel mod, toxiproxy 2.9.0) and `.github/scripts/emulator-tests.sh`; `-Psecrm.emulator=true` adds x86_64 to the Go library, libvterm and the debug APK (the phone build stays arm64-only, checked).
-   - *Done when* the suite runs green on CI for two consecutive pushes and covers the five areas above.
+   - *Done when* the suite runs green on CI for two consecutive pushes and covers the five areas above. **Met:** #103's PR runs 528 and 529 and `main` run 525 (#102) were green with all 6 app tests.
+
+8. **Stall watchdog for phone uploads and downloads** (found ≈22:23 Z in #102's CI). Pastes break off after `SftpClient.STALLED_MS` (60 s) with no bytes and resume; plain uploads, downloads, folder upload and folder save do not, so a stuck channel can hang them with no error.
+   *Done when:* a phone transfer with no bytes for 60 s is broken off (`SftpClient.abort`) and resumed by the progress-based retry, with a test like `SftpPipeTest.aCopyThatStopsMovingIsBrokenOffInsteadOfHanging` for the non-piped path.
+9. **Keep resumable partials from the 7-day prune** (found 2026-12-09 ≈23:30 Z). `prunePartials` deletes cache partials older than 7 days at app start, including a download the UI offers to Resume. Proposed: skip partials the UI still offers to resume, or prune only on Delete partial / completion. Code fix in its own PR, not bundled with docs.
+   *Done when:* a partial offered for Resume survives an app restart past 7 days (unit test with a fake clock), and abandoned partials are still removed.
+10. **Small Files UX** (check 6, 2026-12-09 ≈17:45 Z):
+    - The save-to-folder picker refuses the `Download` root ("Can't use this folder", an Android limit). The app should say to pick or create a subfolder.
+    - The selection bar's save action reads "Download"; rename it to "Save to phone".
+    *Done when:* both are on the phone and the emulator tests still pass.
+11. **Phone checks for #101, #102 and #103** (once a build from `6a702bc` or later is installed). *Done when each holds:*
+    - Cancel half way through a large paste offers "Stop, keep partial" / "Delete partial" / "Keep going"; Stop, keep partial → the snackbar's **Resume** continues from the partial and the result matches `sha256sum`; Delete partial leaves nothing on the destination.
+    - Tap Connect on a host, press Home before it connects, wait, reopen and close the app: no crash (navigation waits for STARTED).
+    - New connection with no password: Save shows the missing field in red and "Fix the fields marked in red to save."
+    - A wrong password shows "Authentication failed for user@host…" in the Hosts banner, scrolled into view.
+    - A job running `uptime` reports exit 0, not `exit -1`; `ssh.exec` shows `[exit 0]`.
+    - Check 5 in to-do 6 (jobs share a session) still pending.
 
 ### On-device tests (PocketPilot)
 
@@ -184,8 +211,8 @@ For what the emulator cannot cover: the real Tailscale and router path, real hos
 2. **Tailscale up.** Open the app → Settings → Private network. *Expect* Tailscale "Up" with node `secureremote-sm-s918w`.
 3. **Connect over Tailscale.** Hosts → tap NetAlertX. *Expect* the terminal prompt within 10 s; no host-key dialog (the key is pinned).
 4. **Large upload over Tailscale** (router `be_liberal=1`). Files → NetAlertX `/tmp/sr-paste` → upload a 150 MiB file. *Expect* it completes; `sha256sum` via `ssh.exec` matches the phone file; NetAlertX `/proc/net/snmp` OutRsts unchanged.
-5. **Paste with resume.** Copy `/tmp/sr-paste/big.bin` on Proxmox → paste into NetAlertX `/tmp/sr-paste`, then Proxmox → Nextcloud. *Expect* each completes (the label may show "resuming, try N of 5"); `sha256sum` matches the source.
-6. **Cancel leaves nothing.** Start the same paste and tap Cancel half way. *Expect* "Transfer cancelled"; no file left on the destination.
+5. **Paste with resume.** Copy `/tmp/sr-paste/big.bin` on Proxmox → paste into NetAlertX `/tmp/sr-paste`, then Proxmox → Nextcloud. *Expect* each completes (since #101 retries are progress-based: the label shows the retry and there is no fixed limit; it stops only after 3 tries in a row with no new bytes and then offers Resume); `sha256sum` matches the source.
+6. **Cancel asks.** Start the same paste and tap Cancel half way. *Expect* the dialog "Stop, keep partial" / "Delete partial" / "Keep going". Stop, keep partial leaves the partial and offers Resume, which completes with a matching `sha256sum`; Delete partial leaves no file on the destination.
 7. **Revoke closes forwards.** The Dispatcher opens `ssh.forward_port` Proxmox → 127.0.0.1:22 and checks it listens; the owner taps Settings → MCP server → Setup instructions → Show → Rotate token. *Expect* the port refuses at once and the OAuth connector still answers `ssh.list_connections`.
 8. **Audit redaction.** `ssh.exec` `echo passphrase=abc123` → Settings → Audit. *Expect* `"command":"[redacted N chars]"`; the tool output shows `passphrase=[REDACTED]`.
 9. **Start on boot** (if enabled). Follow AGENTS.md "Start on boot" steps 1–3 and 7. *Expect* the MCP notification after reboot without opening the app; the local `GET /mcp` gives 405.
@@ -193,6 +220,8 @@ For what the emulator cannot cover: the real Tailscale and router path, real hos
 11. **Logs on failure.** `adb.logs` for `McpServerService`, `SftpController`, `JobWorker`, `EncryptedConfigStore`. Samsung may hide app logs; the in-app error text (`SFTP session ended: …`) is the fallback.
 
 ### Open questions and decisions waiting on the owner
+
+- PR #104 "Stay on Hosts after connecting": review and merge, or close?
 
 - Item 5 above: go ahead with the tunnel change, or keep deferring?
 - Item 3 above: if the connector needs streamable HTTP (`GET` + SSE), should the server add it? That is a protocol change beyond `2024-11-05`.
@@ -204,7 +233,7 @@ For what the emulator cannot cover: the real Tailscale and router path, real hos
 - Go: `cd core/gonet/go && go vet ./... && go test ./...`
 - JVM unit tests: `./gradlew testDebugUnitTest`. This includes the SSH/SFTP integration tests against in-process Apache SSHD, and the app tests for prefs, boot start, idle watch and the progress gate.
 - Debug APK: `./gradlew :app:assembleDebug`. The signed release is built only by CI on `main`.
-- Instrumented tests (`EncryptedConfigStoreTest`, `TerminalThroughputTest`) run in CI on an API 34 emulator.
+- Instrumented tests (`EncryptedConfigStoreTest`, `TerminalThroughputTest`, and since #102 the app UI/flow suite in `app/src/androidTest`) run in CI on an API 34 x86_64 emulator.
 - CI (`.github/workflows/build.yml`): every push and PR runs Go vet/test, unit tests, a debug APK and the emulator tests. A push to `main` builds the signed release instead and the `publish` job uploads it as `SecureRemote.apk` to the `latest` release.
 - Release flow used so far: branch, PR, wait for `build` and `instrumented` to pass, squash-merge, wait for `publish` on `main`, then send the owner the APK (or the release link). Read the APK's `versionName` before sending it, because a later push to `main` replaces the release.
 
@@ -214,3 +243,9 @@ For what the emulator cannot cover: the real Tailscale and router path, real hos
 - Commits and PR titles are short, plain and accurate (see `AGENTS.md` Conventions). Keep personal details out of commits.
 - Update `AGENTS.md` and this file in the same change as the work.
 - Never weaken the security rules in `AGENTS.md` (encrypted store, `FLAG_SECURE`, redaction, per-host MCP opt-in, host-key pinning) to make something work.
+
+## Related repos
+
+- **CANLens**: installs DashKit firmware through the comma (TCP 62402). It relies on `dashkitd` at `/data/tools/dashkitd.py` on the C3X, which is deployed and inspected over this app's SSH connection. See the CANLens HANDOFF.
+- **DashPilot** (with **dashkit-firmware**): the dash apps and the DashKit ESP32 firmware connected to the C3X by USB. See their HANDOFF files.
+- **PocketPilot**: a separate MCP server that controls the same phone. It is independent of this app's MCP server.

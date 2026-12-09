@@ -185,7 +185,7 @@ Every SSH session costs radio wake-ups, so sessions are kept short-lived where n
 - **Per-call store reads**: `ConnectionRepository.readStrict` parses the saved hosts once per read. The Bitwarden cleanup in `SecureRemoteApp.onCreate` runs once (`EncryptedConfigStore.bitwardenRemoved`, key `bw.removed`). `McpAuditLog.tail` reads the rotated file only when the current one is shorter than the tail.
 - **Jobs**: the worker period is the shortest job interval (minimum 15 min), with 5 min slack on "due". Due jobs on the same host share one SSH session (`JobWorker.runOnHost`).
 - **Native terminal memory**: `TerminalBridge.close()` stops its threads, drops buffered output, and frees the libvterm terminal. It runs on host close/replace and when `LiveTerminalActivity` is destroyed. The vendored `TerminalEmulator` gained `close()`, and `TerminalNative` calls after close return a neutral value instead of throwing, so a late UI call cannot crash.
-- **SFTP partial downloads** in `cacheDir/sftp-partial` older than 7 days are deleted at app start (`SftpController.prunePartials`). `SftpController.close()` runs on host close.
+- **SFTP partial downloads** in `cacheDir/sftp-partial` older than 7 days are deleted at app start (`SftpController.prunePartials`). `SftpController.close()` runs on host close. This includes a phone download or folder save the UI offers to Resume (#101): after 7 days Resume starts that file over. Upload `.part` files and paste partials live on the server and are not pruned. Exempting resumable partials is HANDOFF to-do 9.
 
 Known gap: an SSH connect routed through a tunnel calls `Tunnel.start()`, which persists the tunnel as enabled (jobs, plugin, and MCP connects included). Left as is on purpose for now.
 
@@ -235,12 +235,21 @@ Removing either step will fail the instrumented job again on stock runners. The 
 
 Squash-merge subjects, newest first. Do not treat this as a changelog.
 
-- **#102** — emulator UI and flow tests in CI; navigation waits for STARTED (crash on destroy after a background connect); paste stall watchdog (60 s); Google Maven Central mirror.
+- **#104** (open) — stay on Hosts after connecting (`claude/stay-on-hosts`).
+- **#103** `6a702bc` — the connection form shows what is missing on Save; a refused login says "Authentication failed for user@host"; exec reads the exit status after the channel closes (jobs no longer report `exit -1`, `[exit unknown]` when none arrives); emulator per-test timeouts, logs on cancel, test-host image pulls retried.
+- **#102** `d176869` — emulator UI and flow tests in CI; navigation waits for STARTED (crash on destroy after a background connect); paste stall watchdog (60 s); Google Maven Central mirror.
 - **#101** — transfer retries are progress-based (stop after 3 attempts with no new bytes, backoff max 30 s); a stopped transfer keeps its partial and offers Resume; Cancel asks before deleting it; errors give the total copied vs the size.
 - **#100** — large transfers resume after a lost connection (5 tries; a paste continues from what the destination holds); check 7 root cause for uploads recorded (router `nf_conntrack_tcp_be_liberal`).
 - **#99** — diagnostics for large SFTP transfers that fail after a few seconds (session-end reason, tunnel read errors passed on, side-attributed cross-host copy errors); 1.0.489 phone checks recorded.
 - **#98** — HANDOFF to-do 6: scan uses the connect route order; one revocation path closes MCP sessions; strict jobs/snippets writes; dropped writes reported; shared redaction list; jobs share a session per host; cached token checks; capped symlink stats; one provider query per folder; streamed cross-host paste. On the phone (1.0.489-c12b4cc) the version, revoke-closes-forwards, symlink, audit-redaction, and folder upload/save checks passed; cross-host paste and a plain 150 MB upload failed: after a few seconds of sustained transfer over Tailscale (via the GL.iNet subnet router) a TCP reset ends the SSH session (`Tunnel read failed: … connection reset by peer`; cause confirmed on the GL.iNet subnet router: with `net.netfilter.nf_conntrack_tcp_be_liberal=0` it marks some fast-upload packets INVALID, they skip SNAT and the LAN host answers RST; with it set to 1 the 150 MB upload completed byte-exact. Router setting, not an app bug; see HANDOFF to-do 6, check 7); the rest of the checks are listed under HANDOFF to-do 6.
-- **#97** — Gradle wrapper 9.7.1 (checksum-pinned); CI calls `./gradlew`.
+- **#97** `e26c1a7` — Gradle wrapper 9.7.1 (checksum-pinned); CI calls `./gradlew`.
+- **#96** `fa4203e` — shared auth, quoting, hashing and clipboard helpers (`authFor`, `shellQuote`, `Bytes.kt`, `copyToClipboard`, `ensureChannel`); dead code dropped.
+- **#95** `2fe257f` — dead-link poll off by default (only `HostSessions` turns it on); `SshTools.register` takes a client factory; `McpAuth` has one remote check (`clientOf`).
+- **#94** `96cf470` — `versionName` `1.0.<run>-<sha>`, shown in Settings → About.
+- **#93** `b12c493` — Settings polls stop with the activity; non-UI clients skip the dead-link poll; MCP idle watch sleeps to its deadline; fewer store parses; SFTP progress gated.
+- `fc338ae` — optional Start MCP on boot.
+- **#92** `2704f00` — battery and memory review: per-host keepalive (default 15 s), background close after 10 min, SFTP aux session idle close, MCP forward idle close, tunnel poll back-off, job period, native terminal memory freed, partial prune.
+- **#90 / #91** — first `AGENTS.md`, then the whole tree documented.
 - **#88** `8b9a216` — Grok may connect (redirect URI + trailing slash). Connected clients are named Claude or Grok from the redirect URI, including across refresh. Older stored tokens stay Claude.
 - **#89** `5b7ec5e` — emulator disk-space fix above.
 - **#87** `bccc909` — `McpServerService` restarts the Ktor server when Android recreates the service with a null action after a kill (`START_STICKY`). Without that, Tailscale's proxy answers agents with 502.
@@ -268,7 +277,11 @@ Large SFTP transfers over Tailscale through a Linux/OpenWrt subnet router that S
 
 Even with that set, a large cross-host paste over Tailscale (two SFTP legs through the app's netstack at once) can be reset after about 90–150 MB by an RST from the destination host. The cause is open; see HANDOFF to-do 6, check 7, which passed on 1.0.503 (150 MB paste byte-exact after one resume). The app resumes such a paste from what the destination holds (`SftpClient.streamResuming`) for as long as retries make progress, and keeps the partial for Resume if it stops.
 
-No open GitHub issues at the time this file was written.
+MCP connectors have reported 502 / `CLIENT_HTTP_NOT_IMPLEMENTED` disconnects (≈2026-12-07, uninvestigated; HANDOFF to-do 3). `/mcp` implements only POST JSON-RPC: no `GET`, no SSE stream, no streamable-HTTP session resumption. A client that needs those, or a server stopped by idle timeout/screen-off while Funnel stays up, gives 502s. Do not loosen auth to fix it.
+
+Phone uploads, downloads, folder upload and folder save have no stall watchdog: a JSch call on a stuck channel can hang them with no error while keepalives still pass. Only cross-host pastes break off after 60 s with no bytes (#102). HANDOFF to-do 8.
+
+No open GitHub issues at the time this file was written. Open PR: #104 (`claude/stay-on-hosts`).
 
 TODOs in the tree (both in the vendored terminal):
 
