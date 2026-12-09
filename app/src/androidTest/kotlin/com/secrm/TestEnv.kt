@@ -13,7 +13,9 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.printToLog
 import androidx.compose.ui.test.performScrollToNode
 import java.io.ByteArrayOutputStream
 import java.net.Socket
@@ -113,6 +115,31 @@ object TestEnv {
             append(s, eol + 2, eol + 2 + n)
             i = eol + 2 + n + 2
         }
+    }
+
+    /**
+     * Clicks the control showing [text]. Text inside a button can be missing from the merged tree (it then shows only
+     * in the unmerged one); a tap on the text still lands on its button.
+     */
+    fun ComposeTestRule.clickText(text: String) {
+        val m = androidx.compose.ui.test.hasText(text)
+        val merged = onAllNodes(m).fetchSemanticsNodes().isNotEmpty()
+        val target = if (merged) reveal(m) else onAllNodes(m, useUnmergedTree = true)[0]
+        target.performClick()
+    }
+
+    /** Logs every compose root's semantics tree (tag SEMANTICS) so a failed run shows what was on screen. */
+    fun ComposeTestRule.dumpTree(why: String) {
+        android.util.Log.e("SEMANTICS", "== $why")
+        val roots = onAllNodes(androidx.compose.ui.test.isRoot(), useUnmergedTree = true)
+        for (i in 0 until runCatching { roots.fetchSemanticsNodes().size }.getOrDefault(0)) {
+            runCatching { roots[i].printToLog("SEMANTICS") }
+        }
+    }
+
+    /** A rule that dumps the screen's semantics when a test fails; put it after the compose rule. */
+    fun dumpOnFailure(rule: () -> ComposeTestRule) = object : org.junit.rules.TestWatcher() {
+        override fun failed(e: Throwable?, d: org.junit.runner.Description) { runCatching { rule().dumpTree("${d.methodName}: ${e?.message?.take(200)}") } }
     }
 
     /**

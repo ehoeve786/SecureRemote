@@ -73,7 +73,7 @@ Android application, namespace and `applicationId` `com.secrm`. Sources under `a
 | `plugin/RunSetting.kt` | Plugin bundle fields and the HMAC that signs them (`ActionSignature`). |
 | `plugin/LiveOutput.kt` | Stream of a running plugin command (`LiveCommands`). |
 | `plugin/LiveTerminalActivity.kt` | Read-only floating terminal for that output. Applies the screenshot policy. |
-| `ui/Nav.kt` | Tab graph: Hosts, Terminal, Files, Keys, Settings, plus Audit and Jobs. |
+| `ui/Nav.kt` | Tab graph: Hosts, Terminal, Files, Keys, Settings, plus Audit and Jobs. Navigation asked for by a screen callback (`go`) waits for the lifecycle to be STARTED (`withStarted`): navigating while the activity is stopped left an INITIALIZED entry that crashed Navigation when the activity was destroyed. |
 | `ui/HostPager.kt` | Switches the terminal and files tabs across connected hosts. |
 | `ui/ScreenshotPolicy.kt` | `FLAG_SECURE` unless the owner allowed screenshots. |
 | `ui/SensitiveClip.kt` | `sensitiveClip` (sets `IS_SENSITIVE`) and `Context.copyToClipboard`, which every copy button uses (`sensitive = false` only for public values: URLs, public keys, paths). |

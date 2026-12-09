@@ -11,6 +11,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.withStarted
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -18,6 +20,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.secrm.SecureRemoteApp
+import kotlinx.coroutines.launch
 import com.secrm.core.ssh.SshState
 import com.secrm.core.ssh.hostKeyFingerprint
 import com.secrm.design.Motion
@@ -62,6 +65,12 @@ private fun NavHostController.goTab(route: String) = navigate(route) {
 @Composable
 fun SecrmNavHost(app: SecureRemoteApp) {
     val nav = rememberNavController()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val scope = rememberCoroutineScope()
+    // Screen callbacks can fire after async work (a connect finishing). Navigating while the activity is stopped leaves
+    // a back-stack entry that never reaches CREATED, and destroying the activity then crashes Navigation. So these wait
+    // until the screen is started, and are dropped with the scope when the host leaves the composition.
+    val go: (String) -> Unit = { route -> scope.launch { lifecycle.withStarted { nav.goTab(route) } } }
     val connected = app.sessions.connected.collectAsState().value.isNotEmpty()
     val current = nav.currentBackStackEntryAsState().value?.destination?.route
 
@@ -115,20 +124,20 @@ fun SecrmNavHost(app: SecureRemoteApp) {
             popExitTransition = { fadeOut(tween(Motion.SnapMs)) },
         ) {
             composable(Routes.Hosts) {
-                DashboardScreen(app = app, onOpenShell = { nav.goTab(Routes.Terminal) }, onOpenFiles = { nav.goTab(Routes.Files) })
+                DashboardScreen(app = app, onOpenShell = { go(Routes.Terminal) }, onOpenFiles = { go(Routes.Files) })
             }
             composable(Routes.Terminal) {
-                TerminalScreen(app, onOpenHosts = { nav.goTab(Routes.Hosts) }, onOpenFiles = { nav.goTab(Routes.Files) })
+                TerminalScreen(app, onOpenHosts = { go(Routes.Hosts) }, onOpenFiles = { go(Routes.Files) })
             }
             composable(Routes.Files) {
                 SftpScreen(
                     app,
-                    onOpenHosts = { nav.goTab(Routes.Hosts) },
+                    onOpenHosts = { go(Routes.Hosts) },
                     onOpenTerminal = { dir ->
                         // Control characters would be sent to the shell as keystrokes, so they are dropped from the path.
                         val safe = dir.filter { it >= ' ' && it != '\u007f' }
                         app.sessions.current.value?.terminal()?.send("cd " + shellQuote(safe) + "\r")
-                        nav.goTab(Routes.Terminal)
+                        go(Routes.Terminal)
                     },
                 )
             }

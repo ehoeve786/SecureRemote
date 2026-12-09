@@ -1,6 +1,7 @@
 package com.secrm
 
 import androidx.compose.ui.test.assertIsDisplayed
+import com.secrm.TestEnv.clickText
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
@@ -23,7 +24,8 @@ import org.junit.runner.RunWith
 /** Adding a host through the UI, trusting its key on first connect, and renaming it. */
 @RunWith(AndroidJUnit4::class)
 class HostFlowTest {
-    @get:Rule val ui = createAndroidComposeRule<MainActivity>()
+    @get:Rule(order = 1) val ui = createAndroidComposeRule<MainActivity>()
+    @get:Rule(order = 2) val dump = TestEnv.dumpOnFailure { ui }
 
     @Before fun clean() = TestEnv.clearStore()
 
@@ -33,7 +35,7 @@ class HostFlowTest {
     }
 
     @Test fun addHostTrustKeyConnectAndRename() {
-        ui.onNodeWithText("Add host").performClick()
+        ui.clickText("Add host")
         field("Name", "hostA")
         field("Host", TestEnv.host)
         field("Port", TestEnv.portA.toString())
@@ -43,9 +45,9 @@ class HostFlowTest {
         TestEnv.waitFor("saved host") { TestEnv.app.connections.find("hostA") != null }
 
         // First connect: the app shows the host key and connects only once the owner trusts it.
-        ui.onNodeWithText("Connect").performClick()
+        ui.clickText("Connect")
         ui.waitUntil(15_000) { ui.onAllNodes(hasText("Trust ${TestEnv.host}?")).fetchSemanticsNodes().isNotEmpty() }
-        ui.onNodeWithText("Trust and connect").performClick()
+        ui.clickText("Trust and connect")
         TestEnv.waitFor("hostA connected") { TestEnv.app.sessions.connected.value.any { it.name == "hostA" } }
         assertNotNull("key pinned", TestEnv.app.connections.find("hostA")?.hostKey)
         // A connect opens the terminal; the host list shows the host as connected.

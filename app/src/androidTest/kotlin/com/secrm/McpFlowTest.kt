@@ -34,6 +34,7 @@ import java.net.Socket
 class McpFlowTest {
     @get:Rule(order = 0) val notifications: GrantPermissionRule = GrantPermissionRule.grant(Manifest.permission.POST_NOTIFICATIONS)
     @get:Rule(order = 1) val ui = createAndroidComposeRule<MainActivity>()
+    @get:Rule(order = 2) val dump = TestEnv.dumpOnFailure { ui }
 
     private val ctx get() = TestEnv.app
     private var id = 0
