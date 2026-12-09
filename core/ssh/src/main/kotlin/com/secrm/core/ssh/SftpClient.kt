@@ -125,7 +125,8 @@ class SftpClient(private val ssh: SshClientManager, private val idleMs: Long = 6
             throwIfCancelled(shouldCancel)
         }
 
-    data class TreeResult(val files: Int, val kept: Int, val bytes: Long)
+    /** [local] is every file of the copy on the phone, written now or kept from an earlier run. */
+    data class TreeResult(val files: Int, val kept: Int, val bytes: Long, val local: List<File> = emptyList())
 
     /**
      * Copies [path], a file or a folder with everything under it, into [dest]. Symlinks are skipped, so a link loop
@@ -165,7 +166,7 @@ class SftpClient(private val ssh: SshClientManager, private val idleMs: Long = 6
                 } catch (t: Throwable) { part.delete(); throw t }
                 if (!part.renameTo(local)) throw java.io.IOException("Could not save ${local.path}")
             }
-            TreeResult(plan.size, kept, total)
+            TreeResult(plan.size, kept, total, plan.map { it.second })
         }
 
     // The progress monitor only asks the library to stop; whether that surfaces as an error depends on the
@@ -182,7 +183,7 @@ class SftpClient(private val ssh: SshClientManager, private val idleMs: Long = 6
 
     /** Copies a file or folder on the host itself (SFTP has no copy), so nothing passes through the phone. */
     suspend fun copy(from: String, to: String) {
-        val r = ssh.execResult("cp -a -- ${quote(from)} ${quote(to)}")
+        val r = ssh.execResult("cp -a -- ${shellQuote(from)} ${shellQuote(to)}")
         if (r.exitCode != 0) error(r.stderr.trim().ifEmpty { "Copy failed" })
     }
 
@@ -208,6 +209,5 @@ class SftpClient(private val ssh: SshClientManager, private val idleMs: Long = 6
     companion object {
         fun join(dir: String, name: String) = if (dir.endsWith("/")) dir + name else "$dir/$name"
         fun parent(path: String) = path.trimEnd('/').substringBeforeLast('/', "").ifEmpty { "/" }
-        private fun quote(s: String) = "'" + s.replace("'", "'\\''") + "'"
     }
 }

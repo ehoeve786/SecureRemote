@@ -1,5 +1,6 @@
 package com.secrm.ui.terminal
 
+import com.secrm.ui.copyToClipboard
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -21,7 +22,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import com.secrm.HostSession
 import com.secrm.SecureRemoteApp
 import com.secrm.ui.HostPager
-import com.secrm.core.terminal.TerminalBridge
 import com.secrm.core.terminal.TerminalSurface
 import com.secrm.design.*
 
@@ -49,7 +49,10 @@ private fun TerminalPage(app: SecureRemoteApp, host: HostSession, onOpenFiles: (
     var selecting by remember { mutableStateOf<String?>(null) }
     selecting?.let { TranscriptSelector(it) { selecting = null } }
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    val imeVisible = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
+    // Derived, so the page recomposes when the keyboard shows or hides, not on every frame of its animation.
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val ime = WindowInsets.ime
+    val imeVisible by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
         // Hidden while the keyboard is up, so the terminal gets the room.
@@ -65,8 +68,7 @@ private fun TerminalPage(app: SecureRemoteApp, host: HostSession, onOpenFiles: (
             TextButton({ showPorts = true }) { Text("Ports") }
             TextButton({ selecting = bridge.transcript() }) { Text("Select") }
             TextButton({
-                (ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
-                    .setPrimaryClip(com.secrm.ui.sensitiveClip("command output", bridge.lastOutput()))
+                ctx.copyToClipboard("command output", bridge.lastOutput())
             }) { Text("Copy") }
         } }
         if (showPorts) app.sessions.current.value?.ssh?.let { PortForwardSheet(it, onDismiss = { showPorts = false }) }
@@ -163,8 +165,7 @@ private fun TranscriptSelector(text: String, onClose: () -> Unit) {
                 }
                 Box(Modifier.tappable {
                     if (anchor < 0) return@tappable
-                    (ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
-                        .setPrimaryClip(com.secrm.ui.sensitiveClip("terminal", lines.subList(minOf(anchor, end), maxOf(anchor, end) + 1).joinToString("\n")))
+                    ctx.copyToClipboard("terminal", lines.subList(minOf(anchor, end), maxOf(anchor, end) + 1).joinToString("\n"))
                     onClose()
                 }.padding(Space.sm)) {
                     Text("Copy", style = MaterialTheme.mono, color = if (anchor < 0) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f) else MaterialTheme.colorScheme.primary)

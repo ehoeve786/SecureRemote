@@ -1,8 +1,9 @@
 package com.secrm.data
 
+import com.secrm.core.domain.sha256Hex
+import com.secrm.core.domain.randomHex
+import com.secrm.core.domain.constantTimeEquals
 import com.secrm.core.security.EncryptedConfigStore
-import java.security.MessageDigest
-import java.security.SecureRandom
 
 /**
  * Named bearer tokens, one per agent, so each can be revoked alone and audit shows which one acted.
@@ -32,8 +33,8 @@ class AgentTokens(private val store: EncryptedConfigStore) {
      */
     @Synchronized fun create(label: String): String? {
         if (store.keystoreLost) return null
-        val token = ByteArray(32).also(random::nextBytes).joinToString("") { "%02x".format(it) }
-        val id = ByteArray(6).also(random::nextBytes).joinToString("") { "%02x".format(it) }
+        val token = randomHex(32)
+        val id = randomHex(6)
         val clean = label.replace(Regex("[\\t\\n\\r]"), " ").trim().take(40).ifBlank { "agent" }
         write(read() + Record(Agent(id, clean, java.time.LocalDate.now().toString(), revoked = false), hash(token)))
         return token
@@ -47,14 +48,12 @@ class AgentTokens(private val store: EncryptedConfigStore) {
     /** The label of the active agent [token] belongs to, or null. */
     @Synchronized fun match(token: String): String? {
         val h = hash(token)
-        return read().firstOrNull { !it.agent.revoked && MessageDigest.isEqual(it.hash.toByteArray(), h.toByteArray()) }?.agent?.label
+        return read().firstOrNull { !it.agent.revoked && constantTimeEquals(it.hash, h) }?.agent?.label
     }
 
-    private fun hash(token: String) = MessageDigest.getInstance("SHA-256").digest(token.toByteArray())
-        .joinToString("") { "%02x".format(it) }
+    private fun hash(token: String) = sha256Hex(token)
 
     private companion object {
         const val KEY = "mcp.agent_tokens"
-        val random = SecureRandom()
     }
 }

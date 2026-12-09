@@ -61,6 +61,7 @@ Android application, namespace and `applicationId` `com.secrm`. Sources under `a
 | `service/McpServerService.kt` | Foreground MCP service: Ktor start/stop, idle watch (`IdleWatch`), screen-off stop, sticky restart. `startFromBoot` is the boot path. |
 | `service/BootReceiver.kt` | `BOOT_COMPLETED`, Samsung/HTC `QUICKBOOT_POWERON`, and `MY_PACKAGE_REPLACED`. Not direct-boot aware. `BootStart` is the action filter and the launch check. |
 | `service/JobWorker.kt` | WorkManager worker plus `JobScheduling`. Runs due jobs and notifies. |
+| `service/Notifications.kt` | `Context.ensureChannel`, used by the MCP, plugin and job notifications. |
 | `plugin/PluginProtocol.kt` | Tasker/MacroDroid intent contract. Host packages pinned by signing-cert SHA-256. |
 | `plugin/EditSettingActivity.kt` | Plugin editor (exported `EDIT_SETTING`). |
 | `plugin/FireSettingReceiver.kt` | Exported `FIRE_SETTING` receiver. Runs only settings this app signed. |
@@ -71,7 +72,7 @@ Android application, namespace and `applicationId` `com.secrm`. Sources under `a
 | `ui/Nav.kt` | Tab graph: Hosts, Terminal, Files, Keys, Settings, plus Audit and Jobs. |
 | `ui/HostPager.kt` | Switches the terminal and files tabs across connected hosts. |
 | `ui/ScreenshotPolicy.kt` | `FLAG_SECURE` unless the owner allowed screenshots. |
-| `ui/SensitiveClip.kt` | Clipboard helper that sets `IS_SENSITIVE`. |
+| `ui/SensitiveClip.kt` | `sensitiveClip` (sets `IS_SENSITIVE`) and `Context.copyToClipboard`, which every copy button uses (`sensitive = false` only for public values: URLs, public keys, paths). |
 | `ui/KeystoreRecoveryPrompt.kt` | Shown when the encrypted store cannot be opened. |
 | `ui/common/States.kt` | Empty / error / not-connected `StateMessage`. |
 | `ui/dashboard/DashboardScreen.kt` | Host list and edit sheet (route, MCP exec/read, IP rediscover). |
@@ -93,9 +94,9 @@ Each module has its own `build.gradle.kts`. Kotlin sources use the path `src/mai
 | --- | --- |
 | `core/design` | `Theme.kt` (`SecrmTheme`, `Palette`, `GlassCard`, `PillButton`), `Components.kt` (`StatusPill`, `SectionHeader`, `Tag`), `Icons.kt` (`SecrmIcons`). The README calls this Aurora. On-disk path is `src/main/kotlin/com/secrm/core/design/`, but the package and namespace are `com.secrm.design`. No tests. |
 | `core/security` | `EncryptedConfigStore.kt` only. Instrumented test: `src/androidTest/.../EncryptedConfigStoreTest.kt` (needs Android Keystore). No JVM unit test. |
-| `core/ssh` | `SshClientManager.kt` (connect, exec, PTY, forwards, host-key scan, `rediscover`), `SshAuth.kt` (password or PEM), `SftpClient.kt`. Unit test: `src/test/.../SshIntegrationTest.kt` (in-process Apache SSHD). |
-| `core/domain` | `Tool.kt` (`ToolSpec`, `ToolResult`, `CallDispatcher`, `Session`), `ActionSignature.kt`. Tests: `CallDispatcherTest.kt`, `ActionSignatureTest.kt`. |
-| `core/ssh-tools` | `SshTools.kt` (MCP tool handlers), `SavedConnections.kt` (`SavedConnection`, `connectSaved`), `SavedKey.kt`, `Snippets.kt` (placeholders and shell quoting), `McpSessionPool.kt`, `NetworkRoutes.kt`, `Redact.kt`. Tests: `SshToolsTest`, `McpToolsTest`, `SnippetsTest`, `NetworkRoutesTest`, `RouteMemoryTest`, `RedactTest`. |
+| `core/ssh` | `SshClientManager.kt` (connect, exec, PTY, forwards, host-key scan, `rediscover`), `SshAuth.kt` (password or PEM), `SftpClient.kt`, `Shell.kt` (`shellQuote`, the one POSIX quoting rule; SFTP copy, MCP tools, snippets and the Files → Terminal `cd` use it), `LocalNetwork.kt` (`isPrivateIpv4`, `localIpv4Addresses`). Unit test: `src/test/.../SshIntegrationTest.kt` (in-process Apache SSHD). |
+| `core/domain` | `Tool.kt` (`ToolSpec`, `ToolResult`, `CallDispatcher`, `Session`), `ActionSignature.kt`, `Bytes.kt` (`toHex`, `hexToBytes`, `sha256`, `sha256Hex`, `randomHex`, `constantTimeEquals`; use these for tokens, ids and hashes rather than inline `%02x` / `MessageDigest`). Tests: `CallDispatcherTest.kt`, `ActionSignatureTest.kt`, `BytesTest.kt`. |
+| `core/ssh-tools` | `SshTools.kt` (MCP tool handlers), `SavedConnections.kt` (`SavedConnection`, `authFor` — the one place a saved connection becomes `SshAuth` — and `connectSaved`), `SavedKey.kt`, `Snippets.kt` (placeholders), `McpSessionPool.kt`, `NetworkRoutes.kt`, `Redact.kt`. Tests: `SshToolsTest`, `McpToolsTest`, `SnippetsTest`, `NetworkRoutesTest`, `RouteMemoryTest`, `RedactTest`. |
 | `core/server-mcp` | `McpProtocol.kt` only. Test: `McpProtocolTest.kt`. |
 | `core/server-http` | `McpHttpServer.kt`, `McpAuth.kt`, `McpOAuth.kt`, `OAuthRoutes.kt` (discovery, register, authorize, token, rate limits). Tests: `McpServerIntegrationTest`, `McpAuthTest`, `McpOAuthTest`, `RateLimitTest`, `ClientRateLimitsTest`. |
 | `core/mcp` | `Audit.kt` (`AuditEntry`, `McpAuditLog`). No tests. |
@@ -153,7 +154,7 @@ Settings copy for humans: start the server, connect Tailscale, turn on Public (F
 
 - Credentials, connections, keys, snippets, jobs, agent-token hashes, OAuth token hashes, and both MCP tokens go through `EncryptedConfigStore` (`secrm_secure_prefs`). If `keystoreLost` is set, reads are empty and writes are dropped until the owner resets storage. Do not fall back to plain SharedPreferences.
 - `UiPrefs.allowScreenshots` defaults off. `applyScreenshotPolicy` sets `FLAG_SECURE` on `MainActivity` and `LiveTerminalActivity`. Do not clear that flag except through the setting.
-- Clipboard of bearer tokens, terminal text, and Tailscale logs uses `sensitiveClip` (`IS_SENSITIVE`). Keep using it for secrets.
+- Clipboard of bearer tokens, terminal text, and Tailscale logs uses `copyToClipboard` / `sensitiveClip` (`IS_SENSITIVE`). Keep it on for secrets.
 - `Redact` and the audit redaction in `SecureRemoteApp.redacted` must stay on the path that agents and the log see. Do not log raw `command` args or PEM.
 - MCP exposure is opt-in per host (`allowMcpExec`, `allowMcpRead`, `allowMcpRediscover`). Do not default any of them on.
 - Host keys are pinned. A changed key raises a dialog (`HostSessions.keyChange`); trusting it is an explicit owner action.

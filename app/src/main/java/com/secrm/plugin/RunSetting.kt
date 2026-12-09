@@ -1,9 +1,11 @@
 package com.secrm.plugin
 
+import com.secrm.core.domain.toHex
+import com.secrm.core.domain.randomBytes
+import com.secrm.core.domain.hexToBytes
 import android.os.Bundle
 import com.secrm.core.domain.ActionSignature
 import com.secrm.core.security.EncryptedConfigStore
-import java.security.SecureRandom
 
 /** One configured plugin action: which saved host, which command, and whether the macro waits for it. */
 data class RunSetting(
@@ -56,19 +58,17 @@ data class RunSetting(
          */
         fun isSigned(config: EncryptedConfigStore, bundle: Bundle?, setting: RunSetting): Boolean {
             val signature = bundle?.getString(KEY_SIGNATURE) ?: return false
-            val key = config.get(KEY_SIGNING)?.let(::fromHex) ?: return false
+            val key = config.get(KEY_SIGNING)?.hexToBytes() ?: return false
             return ActionSignature.verify(key, signature, *setting.fields())
         }
 
         /** A random 256-bit key, made on first use and kept in the encrypted store. */
         @Synchronized
         private fun signingKey(config: EncryptedConfigStore): ByteArray {
-            config.get(KEY_SIGNING)?.let { return fromHex(it) }
-            val key = ByteArray(32).also(SecureRandom()::nextBytes)
-            config.put(KEY_SIGNING, key.joinToString("") { "%02x".format(it) })
+            config.get(KEY_SIGNING)?.let { return it.hexToBytes() }
+            val key = randomBytes(32)
+            config.put(KEY_SIGNING, key.toHex())
             return key
         }
-
-        private fun fromHex(hex: String) = ByteArray(hex.length / 2) { hex.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
     }
 }

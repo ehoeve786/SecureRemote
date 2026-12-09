@@ -1,5 +1,7 @@
 package com.secrm.core.server.http
 
+import com.secrm.core.domain.toHex
+import com.secrm.core.domain.sha256
 import android.util.Log
 import com.secrm.core.domain.CallDispatcher
 import com.secrm.core.domain.Session
@@ -87,9 +89,7 @@ class McpHttpServer(
                     }
                     val body = out.toString(Charsets.UTF_8.name())
                     // Per client, from a hash of its bearer token: audit can tell clients apart without storing the token.
-                    val who = java.security.MessageDigest.getInstance("SHA-256")
-                        .digest(call.request.headers[HttpHeaders.Authorization].orEmpty().toByteArray())
-                        .take(6).joinToString("") { "%02x".format(it) }
+                    val who = sha256(call.request.headers[HttpHeaders.Authorization].orEmpty().toByteArray()).copyOf(6).toHex()
                     val session = Session(id = "mcp-$who", clientLabel = client)
                     val response = McpProtocol.handle(body, session, dispatcher)
 

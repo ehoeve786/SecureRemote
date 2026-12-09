@@ -44,14 +44,6 @@ class EncryptedConfigStore(private val context: Context) {
     fun get(k: String): String? = prefs?.getString(k, null)
     fun remove(k: String) { prefs?.edit()?.remove(k)?.apply() }
 
-    var sshHost: String?
-        get() = get("ssh.host"); set(v) = put("ssh.host", v ?: "")
-    var sshPort: String?
-        get() = get("ssh.port"); set(v) = put("ssh.port", v ?: "22")
-    var sshUser: String?
-        get() = get("ssh.user"); set(v) = put("ssh.user", v ?: "")
-    var sshPassword: String?
-        get() = get("ssh.pass"); set(v) = put("ssh.pass", v ?: "")
     var sshConnectionsJson: String?
         get() = get("ssh.connections"); set(v) = put("ssh.connections", v ?: "")
     /** Set once existing saved hosts have been reset to not readable over MCP. */

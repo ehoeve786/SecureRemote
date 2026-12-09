@@ -36,6 +36,7 @@ import com.secrm.core.ssh.tools.AuthMethod
 import com.secrm.core.ssh.tools.DEFAULT_KEEPALIVE_SECONDS
 import com.secrm.core.ssh.tools.KEEPALIVE_CHOICES
 import com.secrm.core.ssh.tools.SavedConnection
+import com.secrm.core.ssh.tools.authFor
 import com.secrm.core.ssh.tools.connectSaved
 import com.secrm.design.*
 import kotlinx.coroutines.launch
@@ -119,7 +120,7 @@ fun DashboardScreen(
                                         TextButton({
                                             scope.launch {
                                                 connectError = null; failed = null; connecting = c.name
-                                                val e = app.sessions.connect(c, a, rediscover = true)
+                                                val e = app.sessions.connect(c, a)
                                                 connections = app.connections.list()
                                                 connecting = null
                                                 if (e == null) onOpenShell() else { connectError = e; failed = c to a }
@@ -144,22 +145,9 @@ fun DashboardScreen(
                                 scope.launch {
                                     connectError = null; failed = null
                                     connecting = conn.name
-                                    val auth: SshAuth? = when (conn.authMethod) {
-                                        AuthMethod.PASSWORD -> {
-                                            if (conn.password.isBlank()) null
-                                            else SshAuth.Password(conn.password)
-                                        }
-                                        AuthMethod.SAVED_KEY -> {
-                                            val kid = conn.keyId
-                                            val pem = kid?.let { app.keys.privateKey(it) }
-                                            if (pem == null) null
-                                            else SshAuth.Key(
-                                                pem = pem,
-                                                passphrase = app.keys.find(kid)?.passphrase
-                                                    ?.takeIf { it.isNotBlank() }
-                                            )
-                                        }
-                                    }
+                                    // A blank password is refused here; the shared builder leaves that to the server.
+                                    val auth = if (conn.authMethod == AuthMethod.PASSWORD && conn.password.isBlank()) null
+                                        else app.connections.authFor(conn)
                                     if (auth == null) {
                                         connectError = connectError ?: "Missing credentials for ${conn.name}"
                                         connecting = null

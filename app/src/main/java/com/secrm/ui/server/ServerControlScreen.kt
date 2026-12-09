@@ -1,9 +1,7 @@
 package com.secrm.ui.server
 
 import android.Manifest
-import android.content.ClipData
-import com.secrm.ui.sensitiveClip
-import android.content.ClipboardManager
+import com.secrm.ui.copyToClipboard
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -181,8 +179,7 @@ private fun TailscaleSection(app: SecureRemoteApp) {
             val url = "https://${up.name}/mcp"
             Text(url, style = MaterialTheme.mono, color = MaterialTheme.colorScheme.onSurface)
             PillButton("Copy MCP URL", PillStyle.Primary, Modifier.fillMaxWidth()) {
-                (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
-                    .setPrimaryClip(ClipData.newPlainText("MCP URL", url))
+                ctx.copyToClipboard("MCP URL", url, sensitive = false)
             }
         }
         // Android cuts a background app's network unless it runs a foreground service, which
@@ -195,8 +192,7 @@ private fun TailscaleSection(app: SecureRemoteApp) {
             "Sign out", onConfirm = { askSignOut = false; ts.logout() }, onDismiss = { askSignOut = false },
         )
         PillButton("Copy logs", PillStyle.Ghost, Modifier.fillMaxWidth()) {
-            (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
-                .setPrimaryClip(sensitiveClip("tailscale logs", ts.logs()))
+            ctx.copyToClipboard("tailscale logs", ts.logs())
         }
     }
 }
@@ -219,8 +215,7 @@ private fun WireGuardSection(app: SecureRemoteApp) {
                 Text("Phone public key", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(key, style = MaterialTheme.mono, color = MaterialTheme.colorScheme.onSurface)
                 PillButton("Copy public key", PillStyle.Ghost, Modifier.fillMaxWidth()) {
-                    (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
-                        .setPrimaryClip(ClipData.newPlainText("wg public key", key))
+                    ctx.copyToClipboard("wg public key", key, sensitive = false)
                 }
             }
             OnOff(st, wg::start, wg::stop)
@@ -415,8 +410,7 @@ private fun McpSection(app: SecureRemoteApp, onOpenAudit: () -> Unit) {
                 if (bearer.isNotBlank()) {
                     Spacer(Modifier.height(Space.xs))
                     PillButton("Copy token", PillStyle.Ghost, Modifier.fillMaxWidth()) {
-                        val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        cm.setPrimaryClip(sensitiveClip("mcp bearer", bearer))
+                        ctx.copyToClipboard("mcp bearer", bearer)
                     }
                     Spacer(Modifier.height(Space.xs))
                     // Old token stops working at once; MCP clients using it must be given the new one.
@@ -426,9 +420,7 @@ private fun McpSection(app: SecureRemoteApp, onOpenAudit: () -> Unit) {
                         "Every client using the current token stops working until it gets the new one.",
                         "Rotate", onConfirm = {
                             askRotate = false
-                            bearer = ByteArray(32).also(java.security.SecureRandom()::nextBytes)
-                                .joinToString("") { "%02x".format(it) }
-                                .also { app.config.mcpBearerToken = it }
+                            bearer = McpServerService.newSecret().also { app.config.mcpBearerToken = it }
                         }, onDismiss = { askRotate = false },
                     )
                 }

@@ -39,14 +39,15 @@ class ConnectionRepository(
         if (raw.isNotBlank()) return json.decodeFromJsonElement<List<SavedConnection>>(
             JsonArray(json.parseToJsonElement(raw).jsonArray.map(::fromBitwarden))
         )
-        val host = config.sshHost.orEmpty()
+        // The single host saved before the list existed, under its old keys.
+        val host = config.get("ssh.host").orEmpty()
         if (host.isBlank()) return emptyList()
         val legacy = SavedConnection(
             name = host, host = host,
-            port = (config.sshPort ?: "22").toIntOrNull() ?: 22,
-            user = config.sshUser.orEmpty(),
+            port = config.get("ssh.port")?.toIntOrNull() ?: 22,
+            user = config.get("ssh.user").orEmpty(),
             authMethod = AuthMethod.PASSWORD,
-            password = config.sshPassword.orEmpty()
+            password = config.get("ssh.pass").orEmpty()
         )
         write(listOf(legacy))
         return listOf(legacy)

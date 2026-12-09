@@ -1,5 +1,6 @@
 package com.secrm.core.ssh.tools
 
+import com.secrm.core.ssh.shellQuote
 import com.secrm.core.domain.CallDispatcher
 import com.secrm.core.domain.Session
 import com.secrm.core.domain.ToolResult
@@ -55,8 +56,8 @@ class SshToolsTest {
     }
 
     @Test fun shellQuotingCannotEscapeTheArgument() {
-        assertEquals("'/var/log/a b'", SshTools.shq("/var/log/a b"))
-        assertEquals("'x'\\''; rm -rf ~; '\\''y'", SshTools.shq("x'; rm -rf ~; 'y"))
+        assertEquals("'/var/log/a b'", shellQuote("/var/log/a b"))
+        assertEquals("'x'\\''; rm -rf ~; '\\''y'", shellQuote("x'; rm -rf ~; 'y"))
     }
 
     @Test fun psRowsSkipHeaderAndMalformedLines() {

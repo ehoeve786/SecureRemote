@@ -1,5 +1,6 @@
 package com.secrm.ui
 
+import com.secrm.core.ssh.shellQuote
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
@@ -126,7 +127,7 @@ fun SecrmNavHost(app: SecureRemoteApp) {
                     onOpenTerminal = { dir ->
                         // Control characters would be sent to the shell as keystrokes, so they are dropped from the path.
                         val safe = dir.filter { it >= ' ' && it != '\u007f' }
-                        app.sessions.current.value?.terminal()?.send("cd '" + safe.replace("'", "'\\''") + "'\r")
+                        app.sessions.current.value?.terminal()?.send("cd " + shellQuote(safe) + "\r")
                         nav.goTab(Routes.Terminal)
                     },
                 )

@@ -24,7 +24,7 @@ abstract class Tunnel(context: Context, private val scope: CoroutineScope, key: 
         /** Waiting for the owner to sign in at [url]. */
         data class NeedsAuth(val url: String) : State
         data class Up(val address: String, val name: String) : State
-        data class Failed(val reason: String, val details: String? = null) : State
+        data class Failed(val reason: String) : State
     }
 
     protected val prefs = context.getSharedPreferences("tunnel_$key", Context.MODE_PRIVATE)
@@ -72,7 +72,7 @@ abstract class Tunnel(context: Context, private val scope: CoroutineScope, key: 
                 startNative()
             } catch (e: Throwable) {
                 // Errors too: a missing native library is an UnsatisfiedLinkError. Skipped after stop(), which cancels this.
-                if (isActive) mutableState.value = State.Failed(e.message ?: e.toString(), e.stackTraceToString())
+                if (isActive) mutableState.value = State.Failed(e.message ?: e.toString())
                 return@launch
             }
             // Polls fast after a change and backs off while nothing changes, so an idle or waiting tunnel

@@ -1,11 +1,12 @@
 package com.secrm.service
 
+import com.secrm.core.domain.randomHex
+import com.secrm.core.domain.constantTimeEquals
 import android.app.*
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.os.Build
 import android.os.IBinder
 import androidx.compose.runtime.snapshotFlow
 import androidx.core.app.NotificationCompat
@@ -14,8 +15,6 @@ import com.secrm.SecureRemoteApp
 import com.secrm.core.server.http.McpAuth
 import com.secrm.core.server.http.McpHttpServer
 import android.util.Log
-import java.security.MessageDigest
-import java.security.SecureRandom
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -84,11 +83,13 @@ class McpServerService : Service() {
         }
         private fun launch(ctx: Context) {
             val i = Intent(ctx, McpServerService::class.java).setAction(START)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ctx.startForegroundService(i)
-            else ctx.startService(i)
+            ctx.startForegroundService(i)
         }
 
         private val lastActivity = AtomicLong(System.currentTimeMillis())
+
+        /** A new MCP bearer: 32 random bytes as hex. First start and the owner's Rotate both use it. */
+        fun newSecret(): String = randomHex(32)
 
         /** Called on every tool call; the idle timer counts from the latest one. */
         fun noteActivity() = lastActivity.set(System.currentTimeMillis())
@@ -122,11 +123,7 @@ class McpServerService : Service() {
     }
 
     private fun startServer() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            getSystemService(NotificationManager::class.java).createNotificationChannel(
-                NotificationChannel(CHANNEL, "MCP server", NotificationManager.IMPORTANCE_LOW)
-            )
-        }
+        ensureChannel(CHANNEL, "MCP server", NotificationManager.IMPORTANCE_LOW)
         startForeground(NOTIF_ID, NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_secrm)
             .setContentTitle("Secure Remote Manager")
@@ -142,17 +139,11 @@ class McpServerService : Service() {
 
         // Read on every request, so a rotated token takes effect without a restart.
         // Names the client a remote bearer belongs to; null means it is not accepted.
+        // An agent token's label, then "Claude" or "Grok" from the OAuth pairing, then "mcp" for the static bearer,
+        // which is decrypted only when nothing else matched.
         val identify: (String) -> String? = { presented ->
-            val expected = app.config.mcpBearerToken.orEmpty()
-            val agent = app.agents.match(presented)
-            // "Claude" or "Grok", from the redirect URI the connection was paired with.
-            val oauthClient = if (agent == null) app.oauth.clientOf(presented) else null
-            when {
-                agent != null -> agent
-                oauthClient != null -> oauthClient
-                expected.isNotEmpty() && MessageDigest.isEqual(presented.toByteArray(), expected.toByteArray()) -> "mcp"
-                else -> null
-            }
+            app.agents.match(presented) ?: app.oauth.clientOf(presented)
+                ?: "mcp".takeIf { app.config.mcpBearerToken.let { !it.isNullOrEmpty() && constantTimeEquals(presented, it) } }
         }
         val started = McpHttpServer(
             dispatcher = app.dispatcher,
@@ -214,8 +205,6 @@ class McpServerService : Service() {
         stopServer()
         stopSelf()
     }
-
-    private fun newSecret() = ByteArray(32).also(SecureRandom()::nextBytes).joinToString("") { "%02x".format(it) }
 
     private fun stopServer() {
         idleJob?.cancel(); idleJob = null

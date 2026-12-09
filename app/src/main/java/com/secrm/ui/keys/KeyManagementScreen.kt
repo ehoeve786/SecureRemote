@@ -1,8 +1,6 @@
 package com.secrm.ui.keys
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
+import com.secrm.ui.copyToClipboard
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -86,8 +84,7 @@ fun KeyManagementScreen(app: SecureRemoteApp, onBack: (() -> Unit)? = null) {
                     KeyRow(
                         key = k,
                         onCopyPublic = {
-                            val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            cm.setPrimaryClip(ClipData.newPlainText("public key", k.publicKey))
+                            ctx.copyToClipboard("public key", k.publicKey, sensitive = false)
                         },
                         onEdit = { editing = k; showImport = true },
                         onDelete = {
