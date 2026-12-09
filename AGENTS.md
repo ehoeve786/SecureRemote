@@ -260,6 +260,8 @@ Squash-merge subjects, newest first. Do not treat this as a changelog.
 
 Large SFTP transfers over Tailscale through a Linux/OpenWrt subnet router that SNATs (GL.iNet) can be reset after a few seconds: set `net.netfilter.nf_conntrack_tcp_be_liberal=1` on the router. The app shows `SFTP session ended: Tunnel read failed: … connection reset by peer` when this happens.
 
+Even with that set, a large cross-host paste over Tailscale (two SFTP legs through the app's netstack at once) can be reset after about 90–150 MB by an RST from the destination host. The cause is open; see HANDOFF to-do 6, check 7.
+
 No open GitHub issues at the time this file was written.
 
 TODOs in the tree (both in the vendored terminal):
