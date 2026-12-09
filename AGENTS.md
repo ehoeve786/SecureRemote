@@ -233,7 +233,7 @@ Removing either step will fail the instrumented job again on stock runners. The 
 Squash-merge subjects, newest first. Do not treat this as a changelog.
 
 - **#99** — diagnostics for large SFTP transfers that fail after a few seconds (session-end reason, tunnel read errors passed on, side-attributed cross-host copy errors); 1.0.489 phone checks recorded.
-- **#98** — HANDOFF to-do 6: scan uses the connect route order; one revocation path closes MCP sessions; strict jobs/snippets writes; dropped writes reported; shared redaction list; jobs share a session per host; cached token checks; capped symlink stats; one provider query per folder; streamed cross-host paste. On the phone (1.0.489-c12b4cc) the version, revoke-closes-forwards, symlink, audit-redaction, and folder upload/save checks passed; cross-host paste and a plain 150 MB upload failed: after a few seconds of sustained transfer over Tailscale (via the GL.iNet subnet router) a TCP reset ends the SSH session (`Tunnel read failed: … connection reset by peer`; router conntrack INVALID counters and the host's RST counters rise during the upload, so `nf_conntrack_tcp_be_liberal=0` on the router is the likely cause; open, see HANDOFF to-do 6, check 7); the rest of the checks are listed under HANDOFF to-do 6.
+- **#98** — HANDOFF to-do 6: scan uses the connect route order; one revocation path closes MCP sessions; strict jobs/snippets writes; dropped writes reported; shared redaction list; jobs share a session per host; cached token checks; capped symlink stats; one provider query per folder; streamed cross-host paste. On the phone (1.0.489-c12b4cc) the version, revoke-closes-forwards, symlink, audit-redaction, and folder upload/save checks passed; cross-host paste and a plain 150 MB upload failed: after a few seconds of sustained transfer over Tailscale (via the GL.iNet subnet router) a TCP reset ends the SSH session (`Tunnel read failed: … connection reset by peer`; cause confirmed on the GL.iNet subnet router: with `net.netfilter.nf_conntrack_tcp_be_liberal=0` it marks some fast-upload packets INVALID, they skip SNAT and the LAN host answers RST; with it set to 1 the 150 MB upload completed byte-exact. Router setting, not an app bug; see HANDOFF to-do 6, check 7); the rest of the checks are listed under HANDOFF to-do 6.
 - **#97** — Gradle wrapper 9.7.1 (checksum-pinned); CI calls `./gradlew`.
 - **#88** `8b9a216` — Grok may connect (redirect URI + trailing slash). Connected clients are named Claude or Grok from the redirect URI, including across refresh. Older stored tokens stay Claude.
 - **#89** `5b7ec5e` — emulator disk-space fix above.
@@ -257,6 +257,8 @@ Squash-merge subjects, newest first. Do not treat this as a changelog.
 - `.cxx/` is gitignored native build output. So are `*.keystore`, `*.jks`, and `signing.jks`.
 
 ## Known issues
+
+Large SFTP transfers over Tailscale through a Linux/OpenWrt subnet router that SNATs (GL.iNet) can be reset after a few seconds: set `net.netfilter.nf_conntrack_tcp_be_liberal=1` on the router. The app shows `SFTP session ended: Tunnel read failed: … connection reset by peer` when this happens.
 
 No open GitHub issues at the time this file was written.
 
