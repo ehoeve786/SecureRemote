@@ -121,6 +121,13 @@ class SftpClient(private val ssh: SshClientManager, private val idleMs: Long = 6
     /** Closes the SFTP session now. A later call opens it again. */
     fun close() { idleClose?.cancel(); idleClose = null; closeChannel() }
 
+    /**
+     * Drops the channel and its session without waiting for the call in progress, which then fails and releases the
+     * lock. For a transfer that stopped moving: a blocked JSch call never times out on a session that still answers
+     * keepalives, and every later call would queue behind it. The next call opens a fresh session.
+     */
+    fun abort() = closeChannel()
+
     suspend fun home(): String = run { it.realpath(".") }
 
     /**
@@ -350,11 +357,14 @@ class SftpClient(private val ssh: SshClientManager, private val idleMs: Long = 6
             onRetry: (attempt: Int, cause: Throwable) -> Unit = { _, _ -> },
             resume: Boolean = false,
             stallLimit: Int = STALL_LIMIT, backoffMs: (Int) -> Long = ::backoffMs,
+            stallMs: Long = STALLED_MS,
         ) = retrying(shouldCancel, onRetry, held = { dst.sizeOf(to) }, size = size, stallLimit = stallLimit, backoffMs = backoffMs) { n ->
             val from = if (n == 0 && !resume) 0L else dst.sizeOf(to).takeIf { it in 0..size } ?: 0L
             if (from < size || size == 0L) pipe(
                 produce = { out -> src.downloadFrom(path, out, from, shouldCancel) },
                 consume = { input -> dst.uploadPart(input, to, from, shouldCancel) { b -> onProgress(from + b) } },
+                stallMs = stallMs,
+                onStall = { src.abort(); dst.abort() },
             )
             if (shouldCancel()) return@retrying
             val got = dst.sizeOf(to)
@@ -383,6 +393,8 @@ class SftpClient(private val ssh: SshClientManager, private val idleMs: Long = 6
             produce: suspend (java.io.OutputStream) -> Unit,
             consume: suspend (java.io.InputStream) -> Unit,
             bufferBytes: Int = PIPE_BYTES,
+            stallMs: Long = 0,
+            onStall: () -> Unit = {},
         ) = supervisorScope {
             val input = java.io.PipedInputStream(bufferBytes)
             val output = java.io.PipedOutputStream(input)
@@ -393,15 +405,40 @@ class SftpClient(private val ssh: SshClientManager, private val idleMs: Long = 6
                     super.read(b, off, len).also { if (it > 0) crossed.addAndGet(it.toLong()) }
             }
             val produced = java.util.concurrent.atomic.AtomicBoolean()
+            // With [stallMs], no bytes across the pipe for that long counts as a stall: [onStall] breaks the blocked
+            // calls (both ends then fail) and the error says so, instead of the copy hanging with no error at all.
+            val stalled = java.util.concurrent.atomic.AtomicBoolean()
+            val watch = if (stallMs <= 0) null else launch(Dispatchers.IO) {
+                var seen = -1L
+                var since = System.nanoTime()
+                while (true) {
+                    delay(minOf(1_000L, stallMs))
+                    val now = crossed.get()
+                    if (now != seen) { seen = now; since = System.nanoTime() }
+                    else if ((System.nanoTime() - since) / 1_000_000 >= stallMs) {
+                        stalled.set(true)
+                        runCatching { onStall() }
+                        runCatching { input.close() }
+                        break
+                    }
+                }
+            }
+            fun stallOr(e: Throwable): Throwable =
+                if (stalled.get()) IOException("no data moved for ${stallMs / 1000} s").apply { addSuppressed(e) } else e
             // Supervised: a failed writer must not cancel this scope and replace the reader's own error.
             val writing = async(Dispatchers.IO) { output.use { produce(it) }; produced.set(true) }
             val read = runCatching { counted.use { consume(it) } }
             read.exceptionOrNull()?.let { e ->
                 writing.cancel()
-                throw SftpStreamException("writing the destination", crossed.get(), e)
+                watch?.cancel()
+                throw SftpStreamException("writing the destination", crossed.get(), stallOr(e))
             }
             val endedEarly = !writing.isCompleted
-            runCatching { writing.await() }.exceptionOrNull()?.let { e ->
+            val wrote = runCatching { writing.await() }
+            watch?.cancel()
+            wrote.exceptionOrNull()?.let { e0 ->
+                val e = stallOr(e0)
+                if (stalled.get()) throw SftpStreamException("moving data", crossed.get(), e)
                 if (endedEarly && !produced.get()) throw SftpStreamException(
                     "writing the destination", crossed.get(),
                     // The writer's "Pipe closed" is kept as suppressed, not as the cause, so the message names the real problem.
@@ -409,7 +446,12 @@ class SftpClient(private val ssh: SshClientManager, private val idleMs: Long = 6
                 )
                 throw SftpStreamException("reading the source", crossed.get(), e)
             }
+            // Both ends can return normally once the stall broke them (the reader then sees end of stream): still a failure.
+            if (stalled.get()) throw SftpStreamException("moving data", crossed.get(), IOException("no data moved for ${stallMs / 1000} s"))
         }
+
+        /** A paste attempt with no bytes moving for this long is broken off and resumed (see [pipe]). */
+        const val STALLED_MS = 60_000L
 
         /** Symlinks resolved per listing; a folder of many links would otherwise cost a round trip for each. */
         const val MAX_LINK_STATS = 32

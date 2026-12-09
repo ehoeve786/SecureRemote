@@ -50,9 +50,10 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env: { SIGNING_PASSWORD: "${{ secrets.SIGNING_PASSWORD }}" }
         run: set -o pipefail; ./gradlew :app:assembleRelease --no-daemon 2>&1 | tee build.log
-      - name: Debug build (no secrets)
-        if: github.event_name != 'push' || github.ref != 'refs/heads/main'
-        run: set -o pipefail; ./gradlew :app:assembleDebug --no-daemon 2>&1 | tee build.log
+      # Debug app and its UI tests for the emulator job, with x86_64 added (-Psecrm.emulator=true). No signing
+      # secrets here: these APKs are debug-signed and never published.
+      - name: Debug and test APKs (no secrets)
+        run: set -o pipefail; ./gradlew -Psecrm.emulator=true :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon 2>&1 | tee build.log
       - if: failure()
         run: |
           grep -E '^e: |What went wrong|Could not (find|resolve|GET)|Dependency .* requires|^> .*issues? (was|were) found' -A3 build.log | head -60 | sed 's/^/::error::/'
@@ -62,6 +63,14 @@ jobs:
         with:
           name: app-release
           path: app/build/outputs/apk/release/*.apk
+      - name: Upload test APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-test-apks
+          retention-days: 3
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 
   # Publishes the main build under the fixed public "latest" link. The only job with write access, and it
   # runs no build code: it only takes the signed APK the build job produced.
@@ -87,8 +96,10 @@ jobs:
           gh release view latest >/dev/null 2>&1 || gh release create latest --prerelease --title "Latest build" --notes "Newest CI build."
           gh release upload latest SecureRemote.apk --clobber
 
-  # Instrumented tests need an emulator: EncryptedConfigStore keeps its keys in the Android Keystore.
+  # Instrumented tests need an emulator: EncryptedConfigStore keeps its keys in the Android Keystore. The app's UI and
+  # flow tests (app/src/androidTest) run here too, from the build job's APKs, against SSH hosts started on the runner.
   instrumented:
+    needs: build
     runs-on: ubuntu-24.04
     permissions: { contents: read }
     steps:
@@ -112,20 +123,54 @@ jobs:
           df -h /home/runner
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android/sdk/ndk /opt/ghc /opt/hostedtoolcache/CodeQL
           df -h /home/runner
+      - uses: actions/download-artifact@v4
+        with: { name: app-test-apks, path: test-apks }
+      - name: Start test SSH hosts
+        run: bash .github/scripts/test-hosts.sh
+      # One API level, one cached AVD with a boot snapshot, so later runs skip the cold boot.
+      - name: AVD cache
+        uses: actions/cache@v4
+        id: avd-cache
+        with:
+          path: |
+            ~/.android/avd/*
+            ~/.android/adb*
+          key: avd-34-x86_64-google_apis-4G
+      - name: Create AVD and snapshot for the cache
+        if: steps.avd-cache.outputs.cache-hit != 'true'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disk-size: 4G
+          force-avd-creation: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: false
+          script: echo "AVD snapshot created for the cache."
       - name: Instrumented tests on an emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
           arch: x86_64
           target: google_apis
-          disable-animations: true
           disk-size: 4G
-          script: |
-            ./gradlew :core:security:connectedDebugAndroidTest :core:terminal:connectedDebugAndroidTest --no-daemon --continue
-            status=$?
-            # Benchmark numbers are logged as BENCH lines; surface them as annotations on the run.
-            "$ANDROID_HOME/platform-tools/adb" logcat -d -s TerminalBench:I | grep -o 'BENCH.*' | sed 's/^/::notice::/'
-            exit $status
+          force-avd-creation: false
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: bash .github/scripts/emulator-tests.sh
       - if: failure()
         run: |
           find . -path '*/build/outputs/androidTest-results/*' -name '*.xml' -exec grep -h -A3 '<failure' {} + | head -40 | sed 's/^/::error::/'
+          [ -f app-tests.txt ] && grep -E -A6 '^Error in|FAILURES|INSTRUMENTATION_FAILED|Process crashed' app-tests.txt | head -60 | sed 's/^/::error::/' || true
+          for h in hosta hostb toxiproxy; do docker logs "$h" > "host-$h.log" 2>&1 || true; done
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-test-logs
+          retention-days: 7
+          if-no-files-found: ignore
+          path: |
+            app-tests.txt
+            app-logcat-*.txt
+            host-*.log
