@@ -149,6 +149,8 @@ jobs:
           disable-animations: false
           script: echo "AVD snapshot created for the cache."
       - name: Instrumented tests on an emulator
+        # A hang ends here instead of at GitHub's 6-hour job limit; the steps below still keep the logs.
+        timeout-minutes: 30
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -159,12 +161,13 @@ jobs:
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: bash .github/scripts/emulator-tests.sh
-      - if: failure()
+      # Also on cancel or timeout: a hung run must still leave its logs.
+      - if: failure() || cancelled()
         run: |
           find . -path '*/build/outputs/androidTest-results/*' -name '*.xml' -exec grep -h -A3 '<failure' {} + | head -40 | sed 's/^/::error::/'
           [ -f app-tests.txt ] && grep -E -A6 '^Error in|FAILURES|INSTRUMENTATION_FAILED|Process crashed' app-tests.txt | head -60 | sed 's/^/::error::/' || true
           for h in hosta hostb toxiproxy; do docker logs "$h" > "host-$h.log" 2>&1 || true; done
-      - if: failure()
+      - if: failure() || cancelled()
         uses: actions/upload-artifact@v4
         with:
           name: emulator-test-logs

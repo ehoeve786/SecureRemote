@@ -127,6 +127,11 @@ class SshClientManager {
     }
 
     private companion object {
+        /** JSch's exit status before (or without) the server's exit-status message. */
+        const val EXIT_UNKNOWN = -1
+        /** How long [execResult] waits after the output ends for the exit status. */
+        const val EXIT_STATUS_WAIT_MS = 5_000L
+
         const val MAX_FORWARD_CLIENTS = 16
     }
     private val listeners = HashMap<Int, Listener>()
@@ -422,7 +427,10 @@ class SshClientManager {
             if (dropped) "\n[output truncated at $limit bytes]" else ""
     }
 
-    data class ExecResult(val stdout: String, val stderr: String, val exitCode: Int)
+    /** [exitCode] is [EXIT_UNKNOWN] when the server closed the channel without sending an exit status. */
+    data class ExecResult(val stdout: String, val stderr: String, val exitCode: Int) {
+        val exitKnown: Boolean get() = exitCode != EXIT_UNKNOWN
+    }
 
     /** Runs [command]; [watchOut] and [watchErr], if given, also get its output as it arrives. */
     suspend fun execResult(
@@ -457,9 +465,15 @@ class SshClientManager {
                 val input = ch.inputStream
                 ch.connect(10_000)
                 input.copyTo(tee(out, watchOut))
-            } finally { done.set(true); watcher.cancel(); ch.disconnect() }
+                // The server sends exit-status after the output's EOF. Reading it before the channel closes gave JSch's
+                // -1 for fast commands (a job's `uptime` reported "exit -1"), so wait for the close first.
+                val deadline = System.currentTimeMillis() + EXIT_STATUS_WAIT_MS
+                while (!ch.isClosed && System.currentTimeMillis() < deadline) Thread.sleep(10)
+            } finally { done.set(true); watcher.cancel() }
         }
-        ExecResult(out.text(), err.text(), ch.exitStatus)
+        val status = ch.exitStatus
+        ch.disconnect()
+        ExecResult(out.text(), err.text(), status)
     }
 
     /** [a], also written to [b] when it is given. */

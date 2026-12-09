@@ -29,12 +29,12 @@ Update this section when a path is added, moved, or removed. App unit tests live
 | `HANDOFF.md` | Handoff for any agent (Claude, Grok, Codex): what was done (with PR refs), current state and how to read the installed version, ordered TODO with acceptance criteria, open decisions for the owner, build/CI/release steps, and approval rules. SecureRemote only. |
 | `libs/.gitkeep` | Placeholder. Local AARs dropped in `libs/` are not committed. |
 | `.github/workflows/build.yml` | The only workflow. Jobs: `build` (Go tests, unit tests, signed release APK on `main`, plus debug and test APKs with x86_64 on every run), `publish` (upload `SecureRemote.apk` to the `latest` release), `instrumented` (emulator; `needs: build`). |
-| `.github/scripts/test-hosts.sh` | Starts the CI test SSH hosts: two `linuxserver/openssh-server` containers (ssh-tunnel mod, user `tester`), host A on :2222 and host B behind toxiproxy on :22230 (toxiproxy API :8474). |
-| `.github/scripts/emulator-tests.sh` | Runs inside the emulator step: library instrumented tests, then installs the app and test APKs and runs `am instrument` with the host arguments. The app suite is retried once as a whole. |
+| `.github/scripts/test-hosts.sh` | Starts the CI test SSH hosts: two `linuxserver/openssh-server` containers (ssh-tunnel mod, user `tester`), host A on :2222 and host B behind toxiproxy on :22230 (toxiproxy API :8474). Images are pulled with up to 5 tries (registries rate-limit runners with `toomanyrequests`). |
+| `.github/scripts/emulator-tests.sh` | Runs inside the emulator step: library instrumented tests, then installs the app and test APKs and runs `am instrument` with the host arguments. The app suite is retried once as a whole. Each test has a 5 min timeout (`TEST_TIMEOUT_MS`); the step has `timeout-minutes: 30`, and logs are uploaded on failure or cancel. |
 
 ### `app/`
 
-Android application, namespace and `applicationId` `com.secrm`. Sources under `app/src/main/`. Unit tests under `app/src/test`. Emulator UI and flow tests under `app/src/androidTest/kotlin/com/secrm/`: `TestEnv` (test hosts from instrumentation args, toxiproxy cut/heal, store reset), `HostFlowTest` (add host, host-key prompt, trust, rename follows jobs), `PersistenceTest` (jobs and snippets survive recreate), `TransferFlowTest` (upload/download byte-exact via MediaStore URIs; cross-host paste cut by toxiproxy resumes exactly), `McpFlowTest` (local MCP port, `ssh.forward_port`, Rotate token and agent Revoke close it, audit redacts).
+Android application, namespace and `applicationId` `com.secrm`. Sources under `app/src/main/`. Unit tests under `app/src/test`. Emulator UI and flow tests under `app/src/androidTest/kotlin/com/secrm/`: `TestEnv` (test hosts from instrumentation args, toxiproxy cut/heal, store reset), `HostFlowTest` (add host, host-key prompt, trust, rename follows jobs; Save with a missing credential shows what is missing; a wrong password shows "Authentication failed"), `PersistenceTest` (jobs and snippets survive recreate), `TransferFlowTest` (upload/download byte-exact via MediaStore URIs; cross-host paste cut by toxiproxy resumes exactly), `McpFlowTest` (local MCP port, `ssh.forward_port`, Rotate token and agent Revoke close it, audit redacts).
 
 | Path | What it is |
 | --- | --- |
@@ -52,7 +52,7 @@ Android application, namespace and `applicationId` `com.secrm`. Sources under `a
 | --- | --- |
 | `SecureRemoteApp.kt` | `Application`. Builds the encrypted store, tunnels, OAuth, repositories, `CallDispatcher`, audit sink, and `SshTools.register`. |
 | `MainActivity.kt` | Launcher. Compose content, screenshot policy, starts MCP when Tailscale is enabled. `FragmentActivity` so biometric prompt can run. |
-| `HostSessions.kt` | `HostSession` / `HostSessions`: one SSH client, terminal bridge, and SFTP controller per connected host. Background idle close (see Battery and memory). |
+| `HostSessions.kt` | `HostSession` / `HostSessions`: one SSH client, terminal bridge, and SFTP controller per connected host. Background idle close (see Battery and memory). `connectFailure` words a failed connect for the Hosts screen ("Authentication failed for user@host…" for JSch's "Auth fail"); the screen scrolls to its error banner. Test: `app/src/test/.../ConnectFailureTest`. |
 | `data/ConnectionRepository.kt` | Saved hosts in the encrypted store. Implements `SavedConnections`. |
 | `data/KeyRepository.kt` | Saved private keys (PEM stored separately from the key list). |
 | `data/AgentTokens.kt` | Named MCP bearer tokens; only SHA-256 is stored. |
@@ -79,7 +79,7 @@ Android application, namespace and `applicationId` `com.secrm`. Sources under `a
 | `ui/SensitiveClip.kt` | `sensitiveClip` (sets `IS_SENSITIVE`) and `Context.copyToClipboard`, which every copy button uses (`sensitive = false` only for public values: URLs, public keys, paths). |
 | `ui/KeystoreRecoveryPrompt.kt` | Shown when the encrypted store cannot be opened. |
 | `ui/common/States.kt` | Empty / error / not-connected `StateMessage`. |
-| `ui/dashboard/DashboardScreen.kt` | Host list and edit sheet (route, MCP exec/read, IP rediscover). |
+| `ui/dashboard/DashboardScreen.kt` | Host list and edit sheet (route, MCP exec/read, IP rediscover). The sheet validates on Save (`FormField`): each problem is shown on its field and the sheet scrolls to the first; Save never fails silently. |
 | `ui/terminal/TerminalScreen.kt` | Shell tab. |
 | `ui/terminal/SnippetSheet.kt` | Pick or edit a snippet to insert. |
 | `ui/terminal/PortForwardSheet.kt` | Local forwards on the live SSH session. |
@@ -98,7 +98,7 @@ Each module has its own `build.gradle.kts`. Kotlin sources use the path `src/mai
 | --- | --- |
 | `core/design` | `Theme.kt` (`SecrmTheme`, `Palette`, `GlassCard`, `PillButton`), `Components.kt` (`StatusPill`, `SectionHeader`, `Tag`), `Icons.kt` (`SecrmIcons`). The README calls this Aurora. On-disk path is `src/main/kotlin/com/secrm/core/design/`, but the package and namespace are `com.secrm.design`. No tests. |
 | `core/security` | `EncryptedConfigStore.kt` only. Instrumented test: `src/androidTest/.../EncryptedConfigStoreTest.kt` (needs Android Keystore; writes use `apply()`, so a test that reads the prefs file must wait for it). No JVM unit test. |
-| `core/ssh` | `SshClientManager.kt` (connect, exec, PTY, forwards, host-key scan, `rediscover`), `SshAuth.kt` (password or PEM), `SftpClient.kt` (also `stream`/`streamResuming`/`pipe` for cross-host copies, `retrying`/`retryable`/`backoffMs` for progress-based resume after a lost connection, `SftpStreamException`, `TransferIncomplete`, `sizeText`), `Shell.kt` (`shellQuote`, the one POSIX quoting rule; SFTP copy, MCP tools, snippets and the Files → Terminal `cd` use it), `LocalNetwork.kt` (`isPrivateIpv4`, `localIpv4Addresses`). Unit tests: `src/test/.../SshIntegrationTest.kt` (in-process Apache SSHD), `SftpPipeTest.kt` and `SftpRetryTest.kt`. |
+| `core/ssh` | `SshClientManager.kt` (connect, exec, PTY, forwards, host-key scan, `rediscover`; `execResult` waits for the channel to close before reading the exit status, and `ExecResult.exitKnown` is false when the server sent none), `SshAuth.kt` (password or PEM), `SftpClient.kt` (also `stream`/`streamResuming`/`pipe` for cross-host copies, `retrying`/`retryable`/`backoffMs` for progress-based resume after a lost connection, `SftpStreamException`, `TransferIncomplete`, `sizeText`), `Shell.kt` (`shellQuote`, the one POSIX quoting rule; SFTP copy, MCP tools, snippets and the Files → Terminal `cd` use it), `LocalNetwork.kt` (`isPrivateIpv4`, `localIpv4Addresses`). Unit tests: `src/test/.../SshIntegrationTest.kt` (in-process Apache SSHD), `SftpPipeTest.kt` and `SftpRetryTest.kt`. |
 | `core/domain` | `Tool.kt` (`ToolSpec`, `ToolResult`, `CallDispatcher`, `Session`), `ActionSignature.kt`, `Bytes.kt` (`toHex`, `hexToBytes`, `sha256`, `sha256Hex`, `randomHex`, `constantTimeEquals`; use these for tokens, ids and hashes rather than inline `%02x` / `MessageDigest`), `SecretText.kt` (the one list of credential patterns: `scrub` for tool output, `scrubForAudit` adds 40+ char base64/hex runs). Tests: `CallDispatcherTest.kt`, `ActionSignatureTest.kt`, `BytesTest.kt`, `SecretTextTest.kt`. |
 | `core/ssh-tools` | `SshTools.kt` (MCP tool handlers), `SavedConnections.kt` (`SavedConnection`, `authFor` — the one place a saved connection becomes `SshAuth` — `routes()`, the route order shared by `connectSaved` and `HostSessions.scanKey`, and `connectSaved`), `SavedKey.kt`, `Snippets.kt` (placeholders), `McpSessionPool.kt`, `NetworkRoutes.kt`, `Redact.kt`. Tests: `SshToolsTest`, `McpToolsTest`, `SnippetsTest`, `NetworkRoutesTest`, `RouteMemoryTest`, `RedactTest`. |
 | `core/server-mcp` | `McpProtocol.kt` only. Test: `McpProtocolTest.kt`. |
@@ -115,7 +115,7 @@ Each module has its own `build.gradle.kts`. Kotlin sources use the path `src/mai
 Tools registered in `SshTools.register` (`core/ssh-tools/.../SshTools.kt`):
 
 - `ssh.list_connections` — only hosts with `allowMcpExec` or `allowMcpRead`.
-- `ssh.exec`, `ssh.run_snippet` — need exec. Exec uses a PTY; the result includes `[exit N]`.
+- `ssh.exec`, `ssh.run_snippet` — need exec. Exec uses a PTY; the result includes `[exit N]` (`[exit unknown]` if the server sent no exit status).
 - `ssh.list_snippets` — names and variable names only, not the command text.
 - `ssh.read_file`, `ssh.tail_log`, `ssh.list_processes`, `ssh.service_status` — need read.
 - `ssh.forward_port` / `ssh.close_forward` — need read. Local bind is `127.0.0.1`. Each forward returns a token the client must send first. Cap is 8 forwards per connection.
@@ -235,6 +235,7 @@ Removing either step will fail the instrumented job again on stock runners. The 
 
 Squash-merge subjects, newest first. Do not treat this as a changelog.
 
+- **#102** — emulator UI and flow tests in CI; navigation waits for STARTED (crash on destroy after a background connect); paste stall watchdog (60 s); Google Maven Central mirror.
 - **#101** — transfer retries are progress-based (stop after 3 attempts with no new bytes, backoff max 30 s); a stopped transfer keeps its partial and offers Resume; Cancel asks before deleting it; errors give the total copied vs the size.
 - **#100** — large transfers resume after a lost connection (5 tries; a paste continues from what the destination holds); check 7 root cause for uploads recorded (router `nf_conntrack_tcp_be_liberal`).
 - **#99** — diagnostics for large SFTP transfers that fail after a few seconds (session-end reason, tunnel read errors passed on, side-attributed cross-host copy errors); 1.0.489 phone checks recorded.
@@ -257,7 +258,7 @@ Squash-merge subjects, newest first. Do not treat this as a changelog.
 - Kotlin official style (`gradle.properties`). New UI goes under `app/src/main/java/com/secrm/ui/<area>/`.
 - New MCP tools: add a `ToolSpec` + handler in `SshTools.register`, route through `onConnection` so the exec/read flag and redaction apply, and cover them in `core/ssh-tools/src/test`.
 - Unit tests: `core/*/src/test`, plus `app/src/test` for MCP prefs, the boot-start action filter, the idle deadline, the SFTP progress gate, and `StoredList`. JVM tests cover OAuth, auth, the HTTP server, protocol mapping, SSH/SFTP against Apache SSHD, routes, and redact. `./gradlew testDebugUnitTest`.
-- Instrumented tests: `core/security/src/androidTest` (`EncryptedConfigStore`, needs Android Keystore) and `core/terminal/src/androidTest` (`TerminalThroughput`). They are not part of the unit-test step. App UI/flow tests on the emulator are planned (HANDOFF to-do 7). Whatever the emulator cannot reach (Tailscale, real hosts, Samsung behaviour) is in HANDOFF "On-device tests (PocketPilot)", run only when the owner says they are free.
+- Instrumented tests: `core/security/src/androidTest` (`EncryptedConfigStore`, needs Android Keystore) and `core/terminal/src/androidTest` (`TerminalThroughput`). They are not part of the unit-test step. App UI/flow tests run on the emulator in CI (`app/src/androidTest`, #102). Whatever the emulator cannot reach (Tailscale, real hosts, Samsung behaviour) is in HANDOFF "On-device tests (PocketPilot)", run only when the owner says they are free.
 - `core:gonet` changes need `go test` in `core/gonet/go`. Do not add a second Go runtime.
 - `.cxx/` is gitignored native build output. So are `*.keystore`, `*.jks`, and `signing.jks`.
 
