@@ -29,12 +29,12 @@ jobs:
       - name: Go tests
         working-directory: core/gonet/go
         run: go test ./...
+      # Caches only; the Gradle version comes from the wrapper (gradle/wrapper/gradle-wrapper.properties).
       - uses: gradle/actions/setup-gradle@v5
-        with: { gradle-version: "9.7.1" }
       # JVM unit tests: OAuth/MCP auth and protocol, the HTTP server end to end, and SSH/SFTP against an
       # in-process server. Instrumented tests (EncryptedConfigStore on a device) are not run here.
       - name: Unit tests
-        run: set -o pipefail; gradle testDebugUnitTest --no-daemon --continue 2>&1 | tee test.log
+        run: set -o pipefail; ./gradlew testDebugUnitTest --no-daemon --continue 2>&1 | tee test.log
       - if: failure()
         run: |
           grep -E '^e: |FAILED|tests completed|What went wrong' -A2 test.log | head -40 | sed 's/^/::error::/'
@@ -49,10 +49,10 @@ jobs:
       - name: Release build (signed)
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env: { SIGNING_PASSWORD: "${{ secrets.SIGNING_PASSWORD }}" }
-        run: set -o pipefail; gradle :app:assembleRelease --no-daemon 2>&1 | tee build.log
+        run: set -o pipefail; ./gradlew :app:assembleRelease --no-daemon 2>&1 | tee build.log
       - name: Debug build (no secrets)
         if: github.event_name != 'push' || github.ref != 'refs/heads/main'
-        run: set -o pipefail; gradle :app:assembleDebug --no-daemon 2>&1 | tee build.log
+        run: set -o pipefail; ./gradlew :app:assembleDebug --no-daemon 2>&1 | tee build.log
       - if: failure()
         run: |
           grep -E '^e: |What went wrong|Could not (find|resolve|GET)|Dependency .* requires|^> .*issues? (was|were) found' -A3 build.log | head -60 | sed 's/^/::error::/'
@@ -100,8 +100,8 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      # Caches only; the Gradle version comes from the wrapper (gradle/wrapper/gradle-wrapper.properties).
       - uses: gradle/actions/setup-gradle@v5
-        with: { gradle-version: "9.7.1" }
       # The emulator's default userdata partition is 2x the system image (~7.4 GB). On a recent
       # ubuntu-24.04 runner that left only ~6.8 GB free, so the AVD exited immediately with
       # "Not enough space to create userdata partition" and the job then waited out the boot timeout.
@@ -121,7 +121,7 @@ jobs:
           disable-animations: true
           disk-size: 4G
           script: |
-            gradle :core:security:connectedDebugAndroidTest :core:terminal:connectedDebugAndroidTest --no-daemon --continue
+            ./gradlew :core:security:connectedDebugAndroidTest :core:terminal:connectedDebugAndroidTest --no-daemon --continue
             status=$?
             # Benchmark numbers are logged as BENCH lines; surface them as annotations on the run.
             "$ANDROID_HOME/platform-tools/adb" logcat -d -s TerminalBench:I | grep -o 'BENCH.*' | sed 's/^/::notice::/'
