@@ -29,7 +29,7 @@ Update this section when a path is added, moved, or removed. App unit tests live
 | `HANDOFF.md` | Handoff for any agent (Claude, Grok, Codex): what was done (with PR refs), current state and how to read the installed version, ordered TODO with acceptance criteria, open decisions for the owner, build/CI/release steps, and approval rules. SecureRemote only. |
 | `libs/.gitkeep` | Placeholder. Local AARs dropped in `libs/` are not committed. |
 | `.github/workflows/build.yml` | The only workflow. Jobs: `build` (Go tests, unit tests, signed release APK on `main`, plus debug and test APKs with x86_64 on every run), `publish` (upload `SecureRemote.apk` to the `latest` release), `instrumented` (emulator; `needs: build`). |
-| `.github/scripts/test-hosts.sh` | Starts the CI test SSH hosts: two `linuxserver/openssh-server` containers (ssh-tunnel mod, user `tester`), host A on :2222 and host B behind toxiproxy on :22230 (toxiproxy API :8474). |
+| `.github/scripts/test-hosts.sh` | Starts the CI test SSH hosts: two `linuxserver/openssh-server` containers (ssh-tunnel mod, user `tester`), host A on :2222 and host B behind toxiproxy on :22230 (toxiproxy API :8474). Images are pulled with up to 5 tries (registries rate-limit runners with `toomanyrequests`). |
 | `.github/scripts/emulator-tests.sh` | Runs inside the emulator step: library instrumented tests, then installs the app and test APKs and runs `am instrument` with the host arguments. The app suite is retried once as a whole. Each test has a 5 min timeout (`TEST_TIMEOUT_MS`); the step has `timeout-minutes: 30`, and logs are uploaded on failure or cancel. |
 
 ### `app/`

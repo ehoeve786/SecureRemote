@@ -4,6 +4,13 @@
 # connections part way. The tunnel mod turns on TCP forwarding, which ssh.forward_port needs.
 set -euo pipefail
 docker network create secrm >/dev/null
+# Registries rate-limit shared runners now and then ("toomanyrequests"); pull with retries before running anything.
+pull() {
+  for i in 1 2 3 4 5; do docker pull -q "$1" >/dev/null && return 0; echo "pull $1 failed (try $i), retrying"; sleep $((i * 15)); done
+  echo "::error::could not pull $1"; return 1
+}
+pull lscr.io/linuxserver/openssh-server:latest
+pull ghcr.io/shopify/toxiproxy:2.9.0
 for h in hosta hostb; do
   publish=(); [ "$h" = hosta ] && publish=(-p 2222:2222)
   docker run -d --name "$h" --network secrm "${publish[@]}" \
