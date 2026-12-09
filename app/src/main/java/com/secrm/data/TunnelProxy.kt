@@ -20,8 +20,14 @@ class TunnelProxy(private val dial: (String, Int, Int) -> Conn) : Proxy {
         override fun read(): Int = ByteArray(1).let { if (read(it, 0, 1) < 0) -1 else it[0].toInt() and 0xff }
         override fun read(b: ByteArray, off: Int, len: Int): Int {
             if (pos >= buf.size) {
-                // Go returns io.EOF (as an exception) when the connection ends.
-                buf = runCatching { conn!!.read(maxOf(len, 8192).toLong()) }.getOrNull() ?: return -1
+                buf = try {
+                    conn!!.read(maxOf(len, 8192).toLong())
+                } catch (e: Exception) {
+                    // Go returns io.EOF (as an exception) when the connection ends. Anything else is a tunnel failure:
+                    // passed on, so JSch logs why the session ended instead of seeing a clean end of stream.
+                    if (e.message?.trim() == "EOF") return -1
+                    throw java.io.IOException("Tunnel read failed: ${e.message ?: e}", e)
+                } ?: return -1
                 pos = 0
             }
             val n = minOf(len, buf.size - pos)

@@ -17,8 +17,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -104,8 +102,6 @@ class SftpController(
     }
 
     companion object {
-        /** In-memory buffer between the two hosts in a cross-host paste. */
-        private const val PIPE_BYTES = 256 * 1024
         private const val PARTIAL_DIR = "sftp-partial"
         private const val PARTIAL_MAX_AGE_MS = 7 * 24 * 60 * 60_000L
 
@@ -245,27 +241,9 @@ class SftpController(
         }
     }
 
-    /**
-     * Streams [path] on [src] straight into [to] on this host through an in-memory pipe, so the phone's storage holds
-     * no copy and the two hosts transfer at the same time. The hosts differ (same-host paste copies on the host), so
-     * the two SFTP channels do not wait on each other.
-     */
-    private suspend fun streamCopy(src: SftpClient, path: String, to: String) = coroutineScope {
-        val input = java.io.PipedInputStream(PIPE_BYTES)
-        val output = java.io.PipedOutputStream(input)
-        val reading = async(Dispatchers.IO) {
-            // Closing the pipe on every exit ends the upload's read; a failed download is reported by await below.
-            output.use { src.download(path, it, { cancelRequested }) }
-        }
-        try {
-            input.use { client.upload(it, to, { cancelRequested }) { n -> progress(n) } }
-        } catch (t: Throwable) {
-            reading.cancel()
-            throw t
-        }
-        // A download that failed part way closed the pipe early: the upload ended short, so fail the copy.
-        reading.await()
-    }
+    /** Streams [path] on [src] straight into [to] on this host; the hosts differ (same-host paste copies on the host). */
+    private suspend fun streamCopy(src: SftpClient, path: String, to: String) =
+        SftpClient.stream(src, path, client, to, { cancelRequested }) { n -> progress(n) }
 
     // Transfers
 
