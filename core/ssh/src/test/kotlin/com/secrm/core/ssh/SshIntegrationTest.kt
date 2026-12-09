@@ -250,6 +250,28 @@ class SshIntegrationTest {
         }
     }
 
+    @Test fun aTransferCutOffBySessionLossSaysWhy() = runBlocking {
+        Files.write(root.resolve("big.bin"), ByteArray(8 * 1024 * 1024))
+        connectOrFail()
+        val sftp = SftpClient(ssh)
+        try {
+            val home = sftp.home()
+            var cut = false
+            // Drops every server-side session once the download has started, as a dead tunnel would.
+            val out = object : java.io.OutputStream() {
+                override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
+                override fun write(b: ByteArray, off: Int, len: Int) {
+                    if (!cut) { cut = true; server.activeSessions.toList().forEach { it.close(true) } }
+                }
+            }
+            val err = runCatching { sftp.download(SftpClient.join(home, "big.bin"), out) }.exceptionOrNull()
+            assertTrue("got $err", err?.message?.startsWith("SFTP session ended: ") == true)
+            assertTrue("got ${err?.message}", err!!.message != "SFTP session ended: no reason given")
+        } finally {
+            sftp.close()
+        }
+    }
+
     @Test fun forwardsReportHowLongTheyHaveBeenIdle() = runBlocking {
         connectOrFail()
         assertEquals(null, ssh.forwardsIdleMs())

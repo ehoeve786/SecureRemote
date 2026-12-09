@@ -21,15 +21,7 @@ import java.io.OutputStream
 
 /** A cross-host copy failed; [side] is "reading the source" or "writing the destination", [bytes] how far it got. */
 class SftpStreamException(val side: String, val bytes: Long, cause: Throwable) :
-    IOException("Copy failed $side after $bytes bytes: ${rootMessage(cause)}", cause) {
-    private companion object {
-        fun rootMessage(t: Throwable): String {
-            var c = t
-            while (c.cause != null && c.cause !== c) c = c.cause!!
-            return c.message ?: c.toString()
-        }
-    }
-}
+    IOException("Copy failed $side after $bytes bytes: ${cause.message ?: cause}", cause)
 
 data class SftpEntry(
     val name: String,
@@ -71,7 +63,13 @@ class SftpClient(private val ssh: SshClientManager, private val idleMs: Long = 6
                         aux = s; gen = ssh.generation
                         (s.openChannel("sftp") as ChannelSftp).also { it.connect(10_000); channel = it }
                     }
-                    try { block(ch) } catch (t: Throwable) { if (!ch.isConnected) channel = null; throw t }
+                    try { block(ch) } catch (t: Throwable) {
+                        if (!ch.isConnected) channel = null
+                        // The session under the channel ended: say why, instead of only JSch's "inputstream is closed".
+                        val ended = aux?.takeIf { !it.isConnected }
+                        if (ended != null) throw IOException("SFTP session ended: ${ssh.endReason(ended) ?: "no reason given"}", t)
+                        throw t
+                    }
                 }
             }
         } finally {

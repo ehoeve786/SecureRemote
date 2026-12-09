@@ -51,6 +51,12 @@ const val DEFAULT_KEEPALIVE_MS = 15_000
 internal fun keepaliveCountMax(intervalMs: Int): Int = maxOf(3, 45_000 / intervalMs)
 
 private val log = ArrayDeque<String>()
+
+/** Keeps the last 12 JSch log lines (all sessions) for [SshClientManager.recentLog]. */
+private fun remember(message: String) = synchronized(log) { log.addLast(message); if (log.size > 12) log.removeFirst() }
+
+/** JSch's message when a session's read loop ends; the rest of the line is the reason. */
+private const val LOOP_END = "leaving main loop due to "
 private const val ALIAS = "secrm-host"
 
 /** SHA-256 fingerprint of a base64 host key, in the form OpenSSH prints. */
@@ -62,10 +68,26 @@ class SshClientManager {
     init {
         JSch.setLogger(object : Logger {
             override fun isEnabled(level: Int) = level >= Logger.INFO
-            override fun log(level: Int, message: String) = synchronized(log) {
-                log.addLast(message); if (log.size > 12) log.removeFirst()
-            }
+            override fun log(level: Int, message: String) = remember(message)
         })
+    }
+
+    /** Why each session ended, as JSch or the app gave it; weak keys, so a dropped session is forgotten. */
+    private val endReasons = java.util.Collections.synchronizedMap(java.util.WeakHashMap<Session, String>())
+
+    /**
+     * Why [s] ended, or null while it is connected or when nothing was recorded. Shown with a failed transfer, so
+     * "inputstream is closed" comes with the cause (a tunnel error, a timeout, the app closing it).
+     */
+    fun endReason(s: Session): String? = endReasons[s]
+
+    /** The session's own log: the shared buffer, plus the reason JSch gives when its read loop ends. */
+    private fun sessionLogger(s: Session) = object : Logger {
+        override fun isEnabled(level: Int) = level >= Logger.INFO
+        override fun log(level: Int, message: String) {
+            remember(message)
+            message.substringAfter(LOOP_END, "").takeIf { it.isNotEmpty() }?.let { endReasons.putIfAbsent(s, it) }
+        }
     }
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -281,6 +303,7 @@ class SshClientManager {
             }
 
             val s = jsch.getSession(cfg.username, cfg.host, cfg.port)
+            s.setLogger(sessionLogger(s))
             // Only a pinned key is accepted, and it is checked before authenticating, so credentials never go to an impostor.
             val pinned = requireNotNull(cfg.hostKey) { "Host key not confirmed for ${cfg.host}" }
             s.setHostKeyAlias(ALIAS)
@@ -488,7 +511,10 @@ class SshClientManager {
         synchronized(listeners) { listeners.values.forEach { closeListener(it) }; listeners.clear() }
         runCatching { shell?.disconnect() }; shell = null
         runCatching { session?.disconnect() }; session = null
-        synchronized(aux) { aux.forEach { runCatching { it.disconnect() } }; aux.clear() }
+        synchronized(aux) {
+            aux.forEach { endReasons.putIfAbsent(it, "the app closed it with the host's main session"); runCatching { it.disconnect() } }
+            aux.clear()
+        }
     }
 
     fun shutdown() { cleanup(); scope.cancel() }
