@@ -8,6 +8,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -74,6 +75,9 @@ private fun FilesContent(controller: SftpController, target: String, clip: Clip?
     val ui by controller.state.collectAsState()
     val ctx = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
+    val hintScope = rememberCoroutineScope()
+    // The system folder picker refuses the Download folder itself ("Can't use this folder") and returns nothing.
+    fun folderHint() { hintScope.launch { snackbar.showSnackbar(FOLDER_PICK_HINT, duration = SnackbarDuration.Long) } }
     var sheet by remember { mutableStateOf<SftpEntry?>(null) }
     var dialog by remember { mutableStateOf<Dialog?>(null) }
     var downloading by remember { mutableStateOf<List<SftpEntry>>(emptyList()) }
@@ -98,13 +102,14 @@ private fun FilesContent(controller: SftpController, target: String, clip: Clip?
         if (uri != null && items.size == 1) controller.download(items[0], uri)
     }
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null && downloading.isNotEmpty()) controller.downloadInto(downloading, uri)
+        if (uri == null) folderHint()
+        else if (downloading.isNotEmpty()) controller.downloadInto(downloading, uri)
     }
     val pickUpload = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) controller.upload(uris)
     }
     val pickUploadFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) controller.uploadFolder(uri)
+        if (uri == null) folderHint() else controller.uploadFolder(uri)
     }
 
     // One file saves straight to a chosen name; several files or any folder go into a chosen folder.
@@ -248,7 +253,7 @@ private fun FilesContent(controller: SftpController, target: String, clip: Clip?
             )
             HorizontalDivider()
             if (e.isDir) SheetAction(SecrmIcons.Terminal, "Open in terminal") { sheet = null; onOpenTerminal(e.path) }
-            SheetAction(SecrmIcons.Download, "Download", enabled = !busy) { sheet = null; download(listOf(e)) }
+            SheetAction(SecrmIcons.Download, SAVE_TO_PHONE, enabled = !busy) { sheet = null; download(listOf(e)) }
             SheetAction(SecrmIcons.Copy, "Copy", enabled = !busy) { sheet = null; controller.copy(listOf(e), cut = false) }
             SheetAction(SecrmIcons.Cut, "Cut", enabled = !busy) { sheet = null; controller.copy(listOf(e), cut = true) }
             SheetAction(Icons.Rounded.Edit, "Rename", enabled = !busy) { sheet = null; dialog = Dialog.Rename(e) }
@@ -285,7 +290,7 @@ private fun SelectionBar(enabled: Boolean, onCopy: () -> Unit, onCut: () -> Unit
         ) {
             BarAction(SecrmIcons.Copy, "Copy", enabled, onClick = onCopy)
             BarAction(SecrmIcons.Cut, "Cut", enabled, onClick = onCut)
-            BarAction(SecrmIcons.Download, "Download", enabled, onClick = onDownload)
+            BarAction(SecrmIcons.Download, SAVE_TO_PHONE, enabled, onClick = onDownload)
             BarAction(Icons.Rounded.Delete, "Delete", enabled, danger = true, onClick = onDelete)
         }
     }
@@ -452,3 +457,9 @@ private fun NameDialog(title: String, initial: String, confirm: String, siblings
 private fun size(b: Long): String = SftpClient.sizeText(b)
 
 private fun date(sec: Long): String = SimpleDateFormat("MMM d, yyyy HH:mm", Locale.US).format(Date(sec * 1000))
+
+/** The save action's label: it copies to a folder on the phone (the old label "Download" read like a browser download). */
+internal const val SAVE_TO_PHONE = "Save to phone"
+
+/** Shown when the folder picker comes back empty, usually because the Download folder itself was refused. */
+internal const val FOLDER_PICK_HINT = "No folder picked. Pick or create a subfolder: Android doesn't let apps use the Download folder itself."

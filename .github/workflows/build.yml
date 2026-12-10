@@ -1,7 +1,11 @@
 name: build
 on:
+  # A push or PR that changes only docs builds nothing, so it does not republish the APK under a new version number
+  # with no app change. workflow_dispatch still builds on demand.
   push:
+    paths-ignore: ['**/*.md', 'LICENSE']
   pull_request:
+    paths-ignore: ['**/*.md', 'LICENSE']
   workflow_dispatch:
 # Read-only by default. Only the publish job, which runs for main alone, may write to the repository.
 permissions:

@@ -315,7 +315,7 @@ class SftpController(
             setProgress(resume)
             withContext(Dispatchers.IO) {
                 java.io.FileOutputStream(partial, resume > 0).use { out ->
-                    client.downloadFrom(e.path, out, resume, { cancelRequested }) { n -> setProgress(resume + n) }
+                    client.downloadFrom(e.path, out, resume, { cancelRequested }, { n -> setProgress(resume + n) }, SftpClient.STALLED_MS)
                 }
             }
         }
@@ -440,7 +440,7 @@ class SftpController(
             withContext(Dispatchers.IO) {
                 app.contentResolver.openInputStream(u)!!.use { input ->
                     skipFully(input, offset)
-                    client.uploadPart(input, part, offset, { cancelRequested }) { n -> progress(offset + n) }
+                    client.uploadPart(input, part, offset, { cancelRequested }, { n -> progress(offset + n) }, SftpClient.STALLED_MS)
                 }
             }
         }
