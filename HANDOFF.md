@@ -91,8 +91,8 @@ The comma C3X (IQ.Pilot) is reached as a saved host in this app. Items marked *(
 - Instrumented CI needs the free-disk step and `disk-size: 4G` (see `AGENTS.md`).
 - Maven Central answers 429 (Too Many Requests) to busy CI runners and sandboxes. Since #102 `settings.gradle.kts` resolves from Google's Maven Central mirror first; if a sandbox build still fails on 429, CI is the build check.
 - Docker Hub / lscr.io answer `toomanyrequests` to runners pulling the emulator test-host images. Since #103 `test-hosts.sh` pulls with up to 5 tries; a run that still fails there is a registry limit, not a test failure.
-- Phone uploads and downloads have no stall watchdog. A JSch call on a stuck channel can hang while the session still answers keepalives. Only cross-host pastes have the 60 s watchdog (#102). See to-do 8.
-- SFTP download and folder-save partials in `cacheDir/sftp-partial` older than 7 days are deleted at app start (`SftpController.prunePartials`, #92). A Resume (#101) of such a download then starts over. Upload `.part` files and paste partials sit on the server and are not pruned. See to-do 9.
+- Phone uploads, downloads, folder upload and folder save break off after 60 s with no bytes moved (`SftpClient.stallGuard`, #106) and retry like any other failure; cross-host pastes have had the same rule since #102.
+- `SftpController.prunePartials` deletes partials in `cacheDir/sftp-partial` after 7 days, or after 30 days when a stopped download or save kept one for Resume (`.keep` marker, #106). Upload `.part` files and paste partials sit on the server and are not pruned.
 
 ### TODO (ordered, with acceptance criteria)
 

@@ -236,6 +236,7 @@ Removing either step will fail the instrumented job again on stock runners. The 
 
 Squash-merge subjects, newest first. Do not treat this as a changelog.
 
+- **#106** `ed23735` — stall guard for phone transfers (60 s, then resume); resumable partials kept 30 days; "Save to phone" label and folder-picker hint; CI skips docs-only commits; 503 plus owner notice for a stopped MCP server; `initialize` echoes supported protocol versions; `DELETE /mcp` is 405.
 - **#104** — connecting stays on Hosts (no automatic jump to Terminal); emulator tests uninstall stale APKs before installing.
 - **#103** `6a702bc` — the connection form shows what is missing on Save; a refused login says "Authentication failed for user@host"; exec reads the exit status after the channel closes (jobs no longer report `exit -1`, `[exit unknown]` when none arrives); emulator per-test timeouts, logs on cancel, test-host image pulls retried.
 - **#102** `d176869` — emulator UI and flow tests in CI; navigation waits for STARTED (crash on destroy after a background connect); paste stall watchdog (60 s); Google Maven Central mirror.
@@ -279,8 +280,6 @@ Large SFTP transfers over Tailscale through a Linux/OpenWrt subnet router that S
 Even with that set, a large cross-host paste over Tailscale (two SFTP legs through the app's netstack at once) can be reset after about 90–150 MB by an RST from the destination host. The cause is open; see HANDOFF to-do 6, check 7, which passed on 1.0.503 (150 MB paste byte-exact after one resume). The app resumes such a paste from what the destination holds (`SftpClient.streamResuming`) for as long as retries make progress, and keeps the partial for Resume if it stops.
 
 While the local MCP server is stopped (idle timeout, screen-off, Stop) and Funnel is up, `proxy.go` answers **503** with `Retry-After: 30` and a JSON-RPC error body, and calls `McpDownListener` at most once per 5 min. The app then posts "An AI client tried to connect… Tap to start it." (`McpServerService.notifyStoppedButCalled`). The tap runs the owner's Start through MainActivity (`ACTION_START_FROM_NOTICE`). The server never starts on a request (owner decision). Any other proxy error is 502. Before this, connectors saw 502 for a stopped server (HANDOFF to-do 3). `/mcp` implements only POST JSON-RPC; `GET` and `DELETE` are 405, which streamable HTTP allows. Do not loosen auth to fix connector errors.
-
-Phone uploads, downloads, folder upload and folder save have no stall watchdog: a JSch call on a stuck channel can hang them with no error while keepalives still pass. Only cross-host pastes break off after 60 s with no bytes (#102). HANDOFF to-do 8.
 
 No open GitHub issues at the time this file was written.
 
