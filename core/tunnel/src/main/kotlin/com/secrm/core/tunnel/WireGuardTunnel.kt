@@ -52,7 +52,7 @@ class WireGuardTunnel(
         saveConfig(config)
         hasConfig = true
         publicKey = key.getOrNull()
-        if (enabled) { stop(); start() }
+        restart() // also a tunnel running only for connections, so it picks up the new config
         return null
     }
 

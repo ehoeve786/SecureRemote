@@ -33,8 +33,20 @@ abstract class Tunnel(context: Context, private val scope: CoroutineScope, key: 
     protected val mutableState = MutableStateFlow<State>(State.Idle)
     val state: StateFlow<State> = mutableState.asStateFlow()
 
-    /** Whether the owner turned it on; survives restarts so [resume] can bring it back. */
-    val enabled get() = prefs.getBoolean("enabled", false)
+    private val enabledFlow = MutableStateFlow(prefs.getBoolean("enabled", false))
+
+    /** Whether the owner turned it on; survives restarts so [resume] can bring it back. A connection does not set it. */
+    val ownerOn: StateFlow<Boolean> = enabledFlow.asStateFlow()
+    val enabled get() = enabledFlow.value
+
+    protected fun persistEnabled(on: Boolean) {
+        prefs.edit().putBoolean("enabled", on).apply()
+        enabledFlow.value = on
+        onOwnerChange(on)
+    }
+
+    /** Called when the owner turns the tunnel on or off, even while it keeps running for connections. */
+    protected open fun onOwnerChange(on: Boolean) {}
 
     /** Native calls run one at a time, in order, so a quick stop-then-start cannot interleave. */
     protected val native = Dispatchers.IO.limitedParallelism(1)
@@ -70,7 +82,7 @@ abstract class Tunnel(context: Context, private val scope: CoroutineScope, key: 
     /** The owner turns the tunnel on; it stays on, across restarts, until [stop]. */
     @Synchronized
     fun start() {
-        prefs.edit().putBoolean("enabled", true).apply()
+        persistEnabled(true)
         bringUp()
     }
 
@@ -95,8 +107,18 @@ abstract class Tunnel(context: Context, private val scope: CoroutineScope, key: 
     fun open(host: String, port: Int, timeoutMs: Int, upTimeoutMs: Long, notUp: () -> String): com.secrm.gonet.gen.srnet.Conn {
         acquire()
         try {
-            runBlocking { withTimeoutOrNull(upTimeoutMs) { state.first { it is State.Up } } } ?: error(notUp())
-            return dial(host, port, timeoutMs)
+            // Fails at once on a tunnel that cannot come up by itself, instead of waiting out the timeout.
+            val settled = runBlocking {
+                withTimeoutOrNull(upTimeoutMs) {
+                    state.first { it is State.Up || it is State.Failed || it is State.NeedsAuth }
+                }
+            }
+            when (settled) {
+                is State.Up -> return dial(host, port, timeoutMs)
+                is State.Failed -> error("${notUp()} (${settled.reason})")
+                is State.NeedsAuth -> error("${notUp()} (sign-in needed)")
+                else -> error(notUp())
+            }
         } catch (e: Throwable) {
             release()
             throw e
@@ -120,6 +142,8 @@ abstract class Tunnel(context: Context, private val scope: CoroutineScope, key: 
             var wait = 1_000L
             while (isActive) {
                 val next = status()?.let { runCatching { JSONObject(it) }.getOrNull() }?.let { stateOf(it) }
+                // status() blocks; a halt() or restart() meanwhile owns the state now.
+                if (!isActive) break
                 if (next != null && next != mutableState.value) {
                     mutableState.value = next
                     wait = 1_000L
@@ -152,7 +176,7 @@ abstract class Tunnel(context: Context, private val scope: CoroutineScope, key: 
     /** Stops but keeps the login or config. Connections using it end too. */
     @Synchronized
     fun stop() {
-        prefs.edit().putBoolean("enabled", false).apply()
+        persistEnabled(false)
         halt()
     }
 

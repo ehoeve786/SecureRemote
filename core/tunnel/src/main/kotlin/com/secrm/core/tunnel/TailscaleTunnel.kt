@@ -28,7 +28,7 @@ class TailscaleTunnel(
         get() = prefs.getBoolean("public", false)
         set(on) {
             prefs.edit().putBoolean("public", on).apply()
-            scope.launch(native) { runCatching { node?.setPublic(on) } }
+            scope.launch(native) { runCatching { node?.setPublic(on && enabled) } }
         }
 
     /** Told when a client reaches the node while the phone's MCP server is stopped. Must not start the server. */
@@ -50,8 +50,13 @@ class TailscaleTunnel(
                 })
             }
         }
-        n.setPublic(public)
+        // Funnel only while the owner has Tailscale on; a start for a job or MCP connect stays private.
+        n.setPublic(public && enabled)
         n.start("")
+    }
+
+    override fun onOwnerChange(on: Boolean) {
+        scope.launch(native) { runCatching { node?.setPublic(public && on) } }
     }
 
     override fun stopNative() { node?.stop() }
@@ -89,7 +94,7 @@ class TailscaleTunnel(
         val crash = runCatching { File(stateDir, "crash.txt").readText() }.getOrNull()
         if (crash.isNullOrBlank()) return null
         runCatching { File(stateDir, "crash.txt").writeText("") }
-        prefs.edit().putBoolean("enabled", false).apply()
+        persistEnabled(false)
         return State.Failed("Tailscale stopped unexpectedly last time")
     }
 
