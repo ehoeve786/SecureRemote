@@ -266,6 +266,7 @@ Squash-merge subjects, newest first. Do not treat this as a changelog.
 ## Conventions
 
 - Update `AGENTS.md` and `HANDOFF.md` in the same change set as every subsequent change, before committing (standing owner instruction, so Grok and other agents can pick up the TODO). Keep it current with the latest work, key files, features, issues, and conventions. A change that leaves this file stale is incomplete.
+- Before every push that changes code, run `/simplify` and then `/code-review` on the diff, and fix what they find or note why not. Put the review results in the push summary. Docs-only pushes are exempt. The owner's OK is still needed for the push. (Owner rule, 2026-12-10, relayed by the Dispatcher.)
 - Commits and PR titles are short, plain, and accurate, like the squash subjects above. No conventional-commit prefix.
 - Kotlin official style (`gradle.properties`). New UI goes under `app/src/main/java/com/secrm/ui/<area>/`.
 - New MCP tools: add a `ToolSpec` + handler in `SshTools.register`, route through `onConnection` so the exec/read flag and redaction apply, and cover them in `core/ssh-tools/src/test`.

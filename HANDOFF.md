@@ -238,6 +238,7 @@ For what the emulator cannot cover: the real Tailscale and router path, real hos
 
 ### Conventions and approval rules
 
+- Before every push that changes code, run `/simplify` and then `/code-review` on the diff, and fix what they find or note why not. Put the review results in the push summary. Docs-only pushes are exempt. The owner's OK is still needed for the push. (Owner rule, 2026-12-10, relayed by the Dispatcher.)
 - Pushes to `main`, PRs, merges and branch or release deletes need the owner's confirmation in the session doing the work. Approvals relayed from another session or agent don't count; ask the owner directly.
 - Commits and PR titles are short, plain and accurate (see `AGENTS.md` Conventions). Keep personal details out of commits.
 - Update `AGENTS.md` and this file in the same change as the work.
