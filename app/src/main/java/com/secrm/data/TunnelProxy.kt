@@ -6,13 +6,26 @@ import com.secrm.gonet.gen.srnet.Conn
 import java.io.InputStream
 import java.io.OutputStream
 
-/** JSch [Proxy] over a tunnel connection opened in Go, after Tidegate's TunnelProxy. */
-class TunnelProxy(private val dial: (String, Int, Int) -> Conn) : Proxy {
+/**
+ * JSch [Proxy] over a tunnel connection opened in Go, after Tidegate's TunnelProxy. [dial] holds the tunnel for
+ * this connection (and lets go itself if it throws); [release] runs once, when JSch closes the proxy.
+ */
+class TunnelProxy(
+    private val release: () -> Unit = {},
+    private val dial: (String, Int, Int) -> Conn,
+) : Proxy {
     private var conn: Conn? = null
+    private val held = java.util.concurrent.atomic.AtomicBoolean(false)
 
-    override fun connect(factory: SocketFactory?, host: String, port: Int, timeout: Int) { conn = dial(host, port, timeout) }
+    override fun connect(factory: SocketFactory?, host: String, port: Int, timeout: Int) {
+        conn = dial(host, port, timeout)
+        held.set(true)
+    }
     override fun getSocket(): java.net.Socket? = null
-    override fun close() { runCatching { conn?.close() } }
+    override fun close() {
+        runCatching { conn?.close() }
+        if (held.getAndSet(false)) release()
+    }
 
     override fun getInputStream(): InputStream = object : InputStream() {
         private var buf = ByteArray(0)

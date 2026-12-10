@@ -62,9 +62,30 @@ abstract class Tunnel(context: Context, private val scope: CoroutineScope, key: 
 
     fun resume() { if (enabled) start() }
 
+    /** Connections using the tunnel while the owner has it off; it stops a minute after the last one. */
+    private val users = TunnelUsers(this, scope, ON_DEMAND_GRACE_MS) { if (!enabled) halt() }
+
+    /** The owner turns the tunnel on; it stays on, across restarts, until [stop]. */
     @Synchronized
     fun start() {
         prefs.edit().putBoolean("enabled", true).apply()
+        bringUp()
+    }
+
+    /**
+     * Brings the tunnel up for one connection without turning it on in Settings. Pair with [release] when the
+     * connection ends. A tunnel the owner turned on is left as it is.
+     */
+    @Synchronized
+    fun acquire() {
+        users.acquire()
+        bringUp()
+    }
+
+    fun release() = users.release()
+
+    @Synchronized
+    private fun bringUp() {
         if (poller?.isActive == true) return
         mutableState.value = State.Starting
         poller = scope.launch(native) {
@@ -98,25 +119,35 @@ abstract class Tunnel(context: Context, private val scope: CoroutineScope, key: 
 
     /**
      * Brings an enabled tunnel back up after the network under it changed: a tunnel can read as Up on a
-     * network it no longer routes through. Does nothing if the owner turned the tunnel off.
+     * network it no longer routes through. Does nothing if the tunnel is off and no connection is using it.
      */
     @Synchronized
     fun restart() {
-        if (!enabled) return
+        if (!enabled && !users.inUse) return
         poller?.cancel()
         poller = null
         // Queued on the same serial dispatcher as the start that follows, so the stop runs first.
         scope.launch(native) { runCatching { stopNative() } }
-        start()
+        bringUp()
     }
 
-    /** Stops but keeps the login or config. */
+    /** Stops but keeps the login or config. Connections using it end too. */
     @Synchronized
     fun stop() {
         prefs.edit().putBoolean("enabled", false).apply()
+        halt()
+    }
+
+    @Synchronized
+    private fun halt() {
         poller?.cancel()
         poller = null
         scope.launch(native) { runCatching { stopNative() } }
         mutableState.value = State.Idle
+    }
+
+    companion object {
+        /** How long a tunnel brought up for connections stays up after the last one ends. */
+        const val ON_DEMAND_GRACE_MS = 60_000L
     }
 }

@@ -81,15 +81,25 @@ class SecureRemoteApp : Application() {
 
     private inline fun <T> revoking(block: () -> T): T = try { block() } finally { mcpSessions.closeAll() }
 
-    /** A new SSH client that goes through the private network when a connection asks for it. */
+    /**
+     * A new SSH client that goes through the private network when a connection asks for it. The connection brings
+     * the tunnel up for as long as it lasts and waits (up to 30 s) for it; it does not turn the tunnel on in
+     * Settings, so a job, plugin or MCP connect leaves a tunnel the owner turned off stopped afterwards.
+     */
     fun newClient(): SshClientManager = SshClientManager().apply {
-        // A connection routed through a private network starts it if needed and waits (up to 30 s) for it.
         proxy = { via ->
             val (t, name) = if (via == "wireguard") wireguard to "WireGuard" else tailscale to "Tailscale"
-            t.start() // no-op if already running
-            runBlocking { withTimeoutOrNull(30_000) { t.state.first { it is Tunnel.State.Up } } }
-                ?: error("$name isn't connected. Check Settings → Private network.")
-            com.secrm.data.TunnelProxy { host, port, timeoutMs -> t.dial(host, port, if (timeoutMs > 0) timeoutMs else 30_000) }
+            com.secrm.data.TunnelProxy(release = t::release) { host, port, timeoutMs ->
+                t.acquire()
+                try {
+                    runBlocking { withTimeoutOrNull(30_000) { t.state.first { it is Tunnel.State.Up } } }
+                        ?: error("$name isn't connected. Check Settings → Private network.")
+                    t.dial(host, port, if (timeoutMs > 0) timeoutMs else 30_000)
+                } catch (e: Throwable) {
+                    t.release()
+                    throw e
+                }
+            }
         }
     }
 
