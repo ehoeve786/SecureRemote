@@ -61,7 +61,7 @@ Android application, namespace and `applicationId` `com.secrm`. Sources under `a
 | `data/StoredList.kt` | JSON list under one store key, used by jobs and snippets. Lenient `list()` for display; `update` reads strictly and returns false (writes nothing) when the stored value is unreadable or the store refused the write. Test: `StoredListTest`. |
 | `data/McpPrefs.kt` | Idle timeout, stop-on-screen-off, app-open resume (`autoStart`), and start-on-boot. Plain SharedPreferences (`mcp`), not secrets. |
 | `data/UiPrefs.kt` | Theme, dynamic color, allow-screenshots. Plain SharedPreferences. |
-| `data/TunnelProxy.kt` | JSch `Proxy` over a Go tunnel `Conn`. |
+| `data/TunnelProxy.kt` | JSch `Proxy` over a Go tunnel `Conn`. Its dial is `Tunnel.open` (holds the tunnel); `close` releases it once. |
 | `service/McpServerService.kt` | Foreground MCP service: Ktor start/stop, idle watch (`IdleWatch`), screen-off stop, sticky restart. `startFromBoot` is the boot path. |
 | `service/BootReceiver.kt` | `BOOT_COMPLETED`, Samsung/HTC `QUICKBOOT_POWERON`, and `MY_PACKAGE_REPLACED`. Not direct-boot aware. `BootStart` is the action filter and the launch check. |
 | `service/JobWorker.kt` | WorkManager worker plus `JobScheduling`. Runs due jobs and notifies. |
@@ -104,7 +104,7 @@ Each module has its own `build.gradle.kts`. Kotlin sources use the path `src/mai
 | `core/server-mcp` | `McpProtocol.kt` only. Test: `McpProtocolTest.kt`. |
 | `core/server-http` | `McpHttpServer.kt`, `McpAuth.kt`, `McpOAuth.kt`, `OAuthRoutes.kt` (discovery, register, authorize, token, rate limits). Tests: `McpServerIntegrationTest`, `McpAuthTest`, `McpOAuthTest`, `RateLimitTest`, `ClientRateLimitsTest`. |
 | `core/mcp` | `Audit.kt` (`AuditEntry`, `McpAuditLog`; scrubs with `SecretText.scrubForAudit`). Depends on `:core:domain`. No tests. |
-| `core/tunnel` | `Tunnel.kt` (shared start/stop/status), `TailscaleTunnel.kt` (embedded tsnet, Funnel to port 7824), `WireGuardTunnel.kt` (userspace, no `VpnService`). Depends on `:core:gonet`. No tests. |
+| `core/tunnel` | `Tunnel.kt` (shared start/stop/status; `acquire`/`release`/`open` for connections), `TunnelUsers.kt` (connection count, stop after a grace), `TailscaleTunnel.kt` (embedded tsnet, Funnel to port 7824), `WireGuardTunnel.kt` (userspace, no `VpnService`). Depends on `:core:gonet`. Test: `TunnelUsersTest` (virtual time). |
 | `core/gonet` | gomobile Android library. `go/` is module `secrm/srnet`: `node.go` (tsnet node and Funnel), `wg.go` / `wgconfig.go` (userspace WireGuard), `proxy.go` (reverse proxy onto the MCP remote port; 503 + `McpDownListener` while the server is stopped), `conn.go` (TCP `Conn` for Kotlin), `interfaces.go` (Android netlink workaround), `cert_android.go` (Tailscale LocalAPI certs on Android), `ring.go` (in-memory log buffer), `tools.go` (tools-build import of `gomobile` bind), `internal/wgnetstack/tun.go`. Go tests: `proxy_test.go`, `ring_test.go`, `wgconfig_test.go`, `tun_test.go`. Generated bindings land in the build dir as `com.secrm.gonet.gen`, not in git. |
 | `core/terminal` | Two trees. `src/main/kotlin/com/secrm/core/terminal/TerminalBridge.kt` ties an `SshClientManager` to the emulator. `src/main/java/org/connectbot/terminal/` is vendored ConnectBot termlib (Compose `Terminal`, `TerminalEmulator`, `TerminalNative`, IME, selection, inline images, accessibility). Its `SensitiveClip.kt` is `copySensitive`, separate from `app/.../ui/SensitiveClip.kt`. `src/main/cpp/` is JNI (`Terminal.cpp`, `Terminal.h`, `CMakeLists.txt` project `cb_term`) plus vendored libvterm under `libvterm/` (MIT, see `libvterm/LICENSE`; its `t/` harness is not a Gradle test). `consumer-rules.pro` keeps the public terminal API and native methods. `src/main/res/values/strings.xml` is the library's strings. Unit test: `src/test/.../ImageDimensionsTest.kt`. Instrumented: `src/androidTest/.../TerminalThroughputTest.kt` and a small `AndroidManifest.xml`. NDK `arm64-v8a` only. |
 
@@ -187,7 +187,7 @@ Every SSH session costs radio wake-ups, so sessions are kept short-lived where n
 - **Native terminal memory**: `TerminalBridge.close()` stops its threads, drops buffered output, and frees the libvterm terminal. It runs on host close/replace and when `LiveTerminalActivity` is destroyed. The vendored `TerminalEmulator` gained `close()`, and `TerminalNative` calls after close return a neutral value instead of throwing, so a late UI call cannot crash.
 - **SFTP partial downloads** in `cacheDir/sftp-partial` are pruned at app start (`SftpController.prunePartials`): after 7 days, or after 30 days for a partial kept for Resume (a `.keep` marker written when a download or save stops, `markKept`). Finishing the file or Delete partial removes both (`discardPartial`). Test: `PrunePartialsTest`. `SftpController.close()` runs on host close.
 
-Known gap: an SSH connect routed through a tunnel calls `Tunnel.start()`, which persists the tunnel as enabled (jobs, plugin, and MCP connects included). Left as is on purpose for now.
+- **Tunnels for connections**: an SSH connect routed through Tailscale or WireGuard holds the tunnel (`Tunnel.open` → `acquire`) from proxy connect to proxy close (`TunnelProxy.close` → `release`) and does not turn it on in Settings. A tunnel the owner left off stops `Tunnel.ON_DEMAND_GRACE_MS` (60 s) after the last such connection (`TunnelUsers`), so jobs, the plugin and MCP no longer leave it running. Only the owner's Connect/Disconnect in Settings changes `Tunnel.enabled`. While a connection holds it, Settings shows it Up with Disconnect; Disconnect stops it and those sessions end. A network change restarts an enabled tunnel or one still running for connections (`restart`).
 
 ## Start on boot
 
@@ -236,6 +236,7 @@ Removing either step will fail the instrumented job again on stock runners. The 
 
 Squash-merge subjects, newest first. Do not treat this as a changelog.
 
+- Branch `claude/tunnel-on-demand` (not merged): connects bring a tunnel up without turning it on (HANDOFF to-do 5).
 - README rewritten to match the tree (to-do 4).
 - **#106** `ed23735` — stall guard for phone transfers (60 s, then resume); resumable partials kept 30 days; "Save to phone" label and folder-picker hint; CI skips docs-only commits; 503 plus owner notice for a stopped MCP server; `initialize` echoes supported protocol versions; `DELETE /mcp` is 405.
 - **#104** — connecting stays on Hosts (no automatic jump to Terminal); emulator tests uninstall stale APKs before installing.

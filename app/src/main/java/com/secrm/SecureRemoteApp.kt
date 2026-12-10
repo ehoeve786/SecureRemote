@@ -15,13 +15,9 @@ import com.secrm.core.ssh.tools.NamedCommand
 import com.secrm.core.ssh.tools.SshTools
 import com.secrm.core.tunnel.TailscaleTunnel
 import com.secrm.core.tunnel.WireGuardTunnel
-import com.secrm.core.tunnel.Tunnel
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeoutOrNull
 import com.secrm.data.ConnectionRepository
 import com.secrm.data.KeyRepository
 import com.secrm.data.AgentTokens
@@ -90,14 +86,8 @@ class SecureRemoteApp : Application() {
         proxy = { via ->
             val (t, name) = if (via == "wireguard") wireguard to "WireGuard" else tailscale to "Tailscale"
             com.secrm.data.TunnelProxy(release = t::release) { host, port, timeoutMs ->
-                t.acquire()
-                try {
-                    runBlocking { withTimeoutOrNull(30_000) { t.state.first { it is Tunnel.State.Up } } }
-                        ?: error("$name isn't connected. Check Settings → Private network.")
-                    t.dial(host, port, if (timeoutMs > 0) timeoutMs else 30_000)
-                } catch (e: Throwable) {
-                    t.release()
-                    throw e
+                t.open(host, port, if (timeoutMs > 0) timeoutMs else 30_000, upTimeoutMs = 30_000) {
+                    "$name isn't connected. Check Settings → Private network."
                 }
             }
         }

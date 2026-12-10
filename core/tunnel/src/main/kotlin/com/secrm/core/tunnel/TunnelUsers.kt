@@ -1,9 +1,9 @@
 package com.secrm.core.tunnel
 
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
@@ -32,16 +32,14 @@ class TunnelUsers(
     fun release() = synchronized(lock) {
         if (count == 0) return@synchronized
         if (--count > 0) return@synchronized
-        val job = scope.launch(start = CoroutineStart.LAZY) {
+        idleStop = scope.launch {
             delay(graceMs)
             synchronized(lock) {
-                // A newer release replaced this timer, or a connect came back while it waited for the lock.
-                if (idleStop !== coroutineContext[Job] || count > 0) return@synchronized
+                // acquire() cancels this under the same lock, so a connect that came back in the meantime wins.
+                if (!isActive || count > 0) return@synchronized
                 idleStop = null
                 onIdle()
             }
         }
-        idleStop = job
-        job.start()
     }
 }

@@ -8,8 +8,10 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
@@ -80,9 +82,26 @@ abstract class Tunnel(context: Context, private val scope: CoroutineScope, key: 
     fun acquire() {
         users.acquire()
         bringUp()
+        // A connect is waiting: poll at once rather than at the backed-off interval.
+        if (state.value !is State.Up) wake.trySend(Unit)
     }
 
     fun release() = users.release()
+
+    /**
+     * Opens a connection for one SSH session: holds the tunnel ([acquire]), waits up to [upTimeoutMs] for it to
+     * be Up, and dials. The caller [release]s once the connection is closed; on a throw this releases itself.
+     */
+    fun open(host: String, port: Int, timeoutMs: Int, upTimeoutMs: Long, notUp: () -> String): com.secrm.gonet.gen.srnet.Conn {
+        acquire()
+        try {
+            runBlocking { withTimeoutOrNull(upTimeoutMs) { state.first { it is State.Up } } } ?: error(notUp())
+            return dial(host, port, timeoutMs)
+        } catch (e: Throwable) {
+            release()
+            throw e
+        }
+    }
 
     @Synchronized
     private fun bringUp() {
@@ -119,15 +138,14 @@ abstract class Tunnel(context: Context, private val scope: CoroutineScope, key: 
 
     /**
      * Brings an enabled tunnel back up after the network under it changed: a tunnel can read as Up on a
-     * network it no longer routes through. Does nothing if the tunnel is off and no connection is using it.
+     * network it no longer routes through. Does nothing if the owner has it off and it is not running for a
+     * connection (or in its grace period after one).
      */
     @Synchronized
     fun restart() {
-        if (!enabled && !users.inUse) return
-        poller?.cancel()
-        poller = null
-        // Queued on the same serial dispatcher as the start that follows, so the stop runs first.
-        scope.launch(native) { runCatching { stopNative() } }
+        if (!enabled && poller?.isActive != true) return
+        // halt() queues the stop on the same serial dispatcher as the start that follows, so it runs first.
+        halt()
         bringUp()
     }
 

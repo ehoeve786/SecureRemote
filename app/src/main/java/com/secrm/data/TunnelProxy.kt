@@ -8,10 +8,10 @@ import java.io.OutputStream
 
 /**
  * JSch [Proxy] over a tunnel connection opened in Go, after Tidegate's TunnelProxy. [dial] holds the tunnel for
- * this connection (and lets go itself if it throws); [release] runs once, when JSch closes the proxy.
+ * this connection (see `Tunnel.open`); [release] lets go of it once, when JSch closes the proxy.
  */
 class TunnelProxy(
-    private val release: () -> Unit = {},
+    private val release: () -> Unit,
     private val dial: (String, Int, Int) -> Conn,
 ) : Proxy {
     private var conn: Conn? = null
