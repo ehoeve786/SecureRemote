@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestProxyForwardsToLoopbackKeepingThePublicHost(t *testing.T) {
@@ -18,7 +19,7 @@ func TestProxyForwardsToLoopbackKeepingThePublicHost(t *testing.T) {
 	port := backend.Listener.Addr().(*net.TCPAddr).Port
 
 	logs := newRing(10)
-	srv := newProxyServer(port, logs)
+	srv := newProxyServer(port, logs, nil)
 	rec := httptest.NewRecorder()
 	srv.Handler.ServeHTTP(rec, httptest.NewRequest("POST", "https://box.tail1.ts.net/mcp?token=secret", nil))
 
@@ -44,10 +45,44 @@ func TestProxyReportsWhenMCPIsDown(t *testing.T) {
 	port := l.Addr().(*net.TCPAddr).Port
 	l.Close()
 
-	srv := newProxyServer(port, newRing(10))
+	down := make(chan struct{}, 1)
+	srv := newProxyServer(port, newRing(10), func() { down <- struct{}{} })
 	rec := httptest.NewRecorder()
-	srv.Handler.ServeHTTP(rec, httptest.NewRequest("GET", "https://box.tail1.ts.net/mcp", nil))
-	if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), "not running") {
-		t.Errorf("status %d body %q", rec.Code, rec.Body.String())
+	srv.Handler.ServeHTTP(rec, httptest.NewRequest("POST", "https://box.tail1.ts.net/mcp", strings.NewReader("{}")))
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("status %d, want 503", rec.Code)
+	}
+	if rec.Header().Get("Retry-After") != "30" {
+		t.Errorf("Retry-After %q", rec.Header().Get("Retry-After"))
+	}
+	if !strings.Contains(rec.Body.String(), `"jsonrpc":"2.0"`) || !strings.Contains(rec.Body.String(), "stopped on the phone") {
+		t.Errorf("body %q", rec.Body.String())
+	}
+	select {
+	case <-down:
+	case <-time.After(2 * time.Second):
+		t.Error("onDown was not called")
+	}
+}
+
+type countingListener struct{ n int }
+
+func (c *countingListener) McpDown() { c.n++ }
+
+func TestOwnerIsToldAtMostOncePerInterval(t *testing.T) {
+	n := NewNode(t.TempDir(), "box", 1)
+	n.downEvery = 200 * time.Millisecond
+	l := &countingListener{}
+	n.SetMcpDownListener(l)
+	for i := 0; i < 5; i++ {
+		n.mcpDown() // a client retrying fast
+	}
+	if l.n != 1 {
+		t.Fatalf("told %d times, want 1", l.n)
+	}
+	time.Sleep(250 * time.Millisecond)
+	n.mcpDown()
+	if l.n != 2 {
+		t.Fatalf("told %d times after the interval, want 2", l.n)
 	}
 }

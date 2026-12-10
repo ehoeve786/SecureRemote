@@ -82,6 +82,34 @@ class McpServerService : Service() {
                 Log.w(TAG, "Boot start refused: ${e.javaClass.simpleName}: ${e.message}")
             }
         }
+        /** MainActivity action: the owner tapped "Start" on [notifyStoppedButCalled]'s notification. */
+        const val ACTION_START_FROM_NOTICE = "com.secrm.action.START_MCP"
+        private const val CALLED_CHANNEL = "secrm_mcp_called"
+        private const val CALLED_NOTIF_ID = 7302
+
+        /**
+         * A client reached Funnel while the server was stopped; the proxy answered 503. Tells the owner, who can tap to
+         * start it (the owner's Start, through MainActivity). Never starts the server itself. Go rate-limits the calls.
+         */
+        fun notifyStoppedButCalled(ctx: Context) {
+            if (_running.value) return
+            val nm = ctx.getSystemService(NotificationManager::class.java)
+            if (!nm.areNotificationsEnabled()) return
+            ctx.ensureChannel(CALLED_CHANNEL, "AI client tried to connect", NotificationManager.IMPORTANCE_DEFAULT)
+            val open = Intent(ctx, com.secrm.MainActivity::class.java)
+                .setAction(ACTION_START_FROM_NOTICE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            val tap = PendingIntent.getActivity(ctx, 0, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            nm.notify(CALLED_NOTIF_ID, NotificationCompat.Builder(ctx, CALLED_CHANNEL)
+                .setSmallIcon(R.drawable.ic_stat_secrm)
+                .setContentTitle("An AI client tried to connect")
+                .setContentText("The MCP server is stopped. Tap to start it.")
+                .setContentIntent(tap).setAutoCancel(true).build())
+        }
+
+        /** Clears the "tried to connect" notice, once the server runs again. */
+        internal fun clearCalledNotice(ctx: Context) =
+            ctx.getSystemService(NotificationManager::class.java).cancel(CALLED_NOTIF_ID)
+
         private fun launch(ctx: Context) {
             val i = Intent(ctx, McpServerService::class.java).setAction(START)
             ctx.startForegroundService(i)
@@ -124,6 +152,7 @@ class McpServerService : Service() {
     }
 
     private fun startServer() {
+        clearCalledNotice(this)
         ensureChannel(CHANNEL, "MCP server", NotificationManager.IMPORTANCE_LOW)
         startForeground(NOTIF_ID, NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_secrm)

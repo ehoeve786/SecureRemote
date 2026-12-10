@@ -17,6 +17,12 @@ import kotlinx.serialization.json.*
 object McpProtocol {
 
     const val PROTOCOL_VERSION = "2024-11-05"
+
+    /**
+     * Versions this server can serve as asked. It answers POST with plain JSON and has no SSE stream, which all three
+     * allow (streamable HTTP lets a server answer GET with 405). Any other request gets [PROTOCOL_VERSION].
+     */
+    val SUPPORTED_VERSIONS = listOf("2025-06-18", "2025-03-26", PROTOCOL_VERSION)
     const val SERVER_NAME = "secrm"
     const val SERVER_VERSION = "1.0.0"
     const val TOOL_CONTRACT_VERSION = 1
@@ -58,7 +64,7 @@ object McpProtocol {
         val params = root["params"] as? JsonObject
 
         return when (method) {
-            "initialize" -> handleInitialize(id)
+            "initialize" -> handleInitialize(id, (params?.get("protocolVersion") as? JsonPrimitive)?.contentOrNull)
             "notifications/initialized" -> null
             "ping" -> ok(id, buildJsonObject {})
             "tools/list" -> handleToolsList(id, dispatcher)
@@ -67,9 +73,10 @@ object McpProtocol {
         }
     }
 
-    private fun handleInitialize(id: JsonElement?): String {
+    /** Echoes the client's [requested] version when supported, so a newer client keeps its own transport rules. */
+    private fun handleInitialize(id: JsonElement?, requested: String?): String {
         val result = buildJsonObject {
-            put("protocolVersion", PROTOCOL_VERSION)
+            put("protocolVersion", requested?.takeIf { it in SUPPORTED_VERSIONS } ?: PROTOCOL_VERSION)
             putJsonObject("capabilities") {
                 putJsonObject("tools") { put("listChanged", false) }
             }

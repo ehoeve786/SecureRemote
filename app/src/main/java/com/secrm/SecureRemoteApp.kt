@@ -115,7 +115,11 @@ class SecureRemoteApp : Application() {
             config.bitwardenRemoved = true
         }
         val scope = MainScope()
-        tailscale = TailscaleTunnel(this, scope, targetPort = 7824).apply { resume() }
+        tailscale = TailscaleTunnel(this, scope, targetPort = 7824).apply {
+            // The owner decides: a notification to start it, never a start on request.
+            onMcpDown = { com.secrm.service.McpServerService.notifyStoppedButCalled(this@SecureRemoteApp) }
+            resume()
+        }
         wireguard = WireGuardTunnel(this, scope, { config.get("wg.config") },
             { it?.let { c -> config.put("wg.config", c) } ?: config.remove("wg.config") }).apply { resume() }
         audit = McpAuditLog(this)

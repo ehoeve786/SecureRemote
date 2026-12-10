@@ -25,6 +25,17 @@ class McpProtocolTest {
         McpProtocol.handle(body, session, dispatcher)?.let { Json.parseToJsonElement(it).jsonObject }
     }
 
+    @Test fun initializeEchoesASupportedClientVersionAndFallsBackOtherwise() {
+        fun version(asked: String): String {
+            val r = call("""{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"$asked"}}""")!!
+            return r["result"]!!.jsonObject["protocolVersion"]!!.jsonPrimitive.content
+        }
+        assertEquals("2025-06-18", version("2025-06-18"))
+        assertEquals("2025-03-26", version("2025-03-26"))
+        assertEquals("2024-11-05", version("2024-11-05"))
+        assertEquals(McpProtocol.PROTOCOL_VERSION, version("2099-01-01"))
+    }
+
     @Test fun initializeAdvertisesToolsAndProtocolVersion() {
         val r = call("""{"jsonrpc":"2.0","id":1,"method":"initialize"}""")!!["result"]!!.jsonObject
         assertEquals(McpProtocol.PROTOCOL_VERSION, r["protocolVersion"]!!.jsonPrimitive.content)

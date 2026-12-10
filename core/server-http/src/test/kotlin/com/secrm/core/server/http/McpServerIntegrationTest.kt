@@ -132,6 +132,11 @@ class McpServerIntegrationTest {
         assertEquals(405, send(remotePort, "GET", "/mcp", remoteHost).status)
     }
 
+    @Test fun deleteOnMcpIsNotAllowedRatherThanNotFound() {
+        // Streamable-HTTP clients send DELETE to end a session; this server keeps none.
+        assertEquals(405, send(remotePort, "DELETE", "/mcp", remoteHost).status)
+    }
+
     @Test fun malformedToolCallReturnsJsonRpcErrorNotServerError() {
         val r = mcp(remotePort, remoteHost, "static-remote",
             """{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":{"nested":true}}}""")
