@@ -39,6 +39,44 @@ type Node struct {
 	public    bool
 	lastError string
 	logs      *ring
+
+	downMu    sync.Mutex
+	downL     McpDownListener
+	lastDown  time.Time
+	downEvery time.Duration
+}
+
+// McpDownListener hears that a client reached the node while the phone's MCP server was stopped. The app
+// implements it to tell the owner; it must not start the server by itself.
+type McpDownListener interface {
+	McpDown()
+}
+
+// SetMcpDownListener sets (or, with nil, clears) the listener. Calls are at most one per 5 minutes, so a client
+// retrying every few seconds does not flood the owner.
+func (n *Node) SetMcpDownListener(l McpDownListener) {
+	n.downMu.Lock()
+	defer n.downMu.Unlock()
+	n.downL = l
+}
+
+// mcpDown tells the listener, unless it was told within downEvery.
+func (n *Node) mcpDown() {
+	n.downMu.Lock()
+	l := n.downL
+	every := n.downEvery
+	if every == 0 {
+		every = 5 * time.Minute
+	}
+	now := time.Now()
+	if l == nil || (!n.lastDown.IsZero() && now.Sub(n.lastDown) < every) {
+		n.downMu.Unlock()
+		return
+	}
+	n.lastDown = now
+	n.downMu.Unlock()
+	n.logs.logf("srnet: request while the MCP server is stopped; owner notified")
+	l.McpDown()
 }
 
 // NewNode prepares a node that keeps its state in stateDir, asks for hostname on the tailnet and
@@ -313,7 +351,7 @@ func (n *Node) warmCert(srv *tsnet.Server) {
 }
 
 func (n *Node) serveLocked(ln net.Listener) {
-	httpSrv := newProxyServer(n.targetPort, n.logs)
+	httpSrv := newProxyServer(n.targetPort, n.logs, n.mcpDown)
 	n.listener = ln
 	n.httpSrv = httpSrv
 	go func() {

@@ -104,8 +104,9 @@ class McpHttpServer(
                     }
                 }
 
-                // No server-sent event stream.
+                // No server-sent event stream, and no sessions to end: streamable HTTP allows 405 for both.
                 get(mcpPath) { call.respond(HttpStatusCode.MethodNotAllowed) }
+                delete(mcpPath) { call.respond(HttpStatusCode.MethodNotAllowed) }
 
                 // OAuth and well-known routes answer only to this node's public name on the remote port.
                 route("") {

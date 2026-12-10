@@ -31,6 +31,9 @@ class TailscaleTunnel(
             scope.launch(native) { runCatching { node?.setPublic(on) } }
         }
 
+    /** Told when a client reaches the node while the phone's MCP server is stopped. Must not start the server. */
+    @Volatile var onMcpDown: (() -> Unit)? = null
+
     /** Set when public is on but Funnel cannot work yet, in the tailnet's own words. */
     @Volatile var funnelProblem: String? = null; private set
 
@@ -39,7 +42,13 @@ class TailscaleTunnel(
     override fun startNative() {
         val n = node ?: run {
             go.Seq.setContext(appContext)
-            Srnet.newNode(stateDir.absolutePath, hostname(), targetPort.toLong()).also { node = it }
+            Srnet.newNode(stateDir.absolutePath, hostname(), targetPort.toLong()).also {
+                node = it
+                // Go calls this (at most once per 5 min) when a client reaches Funnel while the MCP server is stopped.
+                it.setMcpDownListener(object : com.secrm.gonet.gen.srnet.McpDownListener {
+                    override fun mcpDown() { onMcpDown?.invoke() }
+                })
+            }
         }
         n.setPublic(public)
         n.start("")

@@ -27,12 +27,26 @@ class MainActivity : FragmentActivity() {
         if (!isChangingConfigurations) (application as SecureRemoteApp).sessions.onBackground()
     }
 
+    /** The owner tapped "Start" on the "AI client tried to connect" notice: the same as their Start in Settings. */
+    private fun startIfAsked(i: android.content.Intent?) {
+        if (i?.action == com.secrm.service.McpServerService.ACTION_START_FROM_NOTICE) {
+            com.secrm.service.McpServerService.start(this)
+            i.action = null // not again on recreate
+        }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        startIfAsked(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // A foreground service keeps the tailnet's network alive in the background (and serves Funnel). Only on a
         // fresh start, not a rotation, and not after the owner or the idle timer stopped it.
         // Start-on-boot is a separate setting (BootReceiver) and does not go through this flag.
         if (savedInstanceState == null) com.secrm.service.McpServerService.resume(this)
+        startIfAsked(intent)
         val app = application as SecureRemoteApp
         setContent {
             // Keeps tokens, keys, the audit log and terminal output out of screenshots, screen recordings and the

@@ -101,4 +101,32 @@ class SftpRetryTest {
         runCatching { SftpClient.retrying(shouldCancel = { attempts > 0 }, backoffMs = now) { attempts++; throw IOException("reset") } }
         assertEquals(1, attempts)
     }
+
+    @Test fun aPhoneTransferThatStopsMovingIsBrokenOffSoItCanResume() = runBlocking {
+        val client = SftpClient(SshClientManager())
+        val released = java.util.concurrent.CountDownLatch(1)
+        var stalls = 0
+        val err = runCatching {
+            client.stallGuard(1_500, onStall = { stalls++; released.countDown() }) { moved ->
+                moved()
+                // Blocks the way a JSch call on a stuck channel does, until the stall breaks it.
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { released.await() }
+                "finished"
+            }
+        }.exceptionOrNull()
+        assertEquals(1, stalls)
+        assertEquals("no data moved for 1 s", err?.message)
+        assertTrue("a stall is resumed, not given up on", SftpClient.retryable(err!!))
+    }
+
+    @Test fun aTransferThatKeepsMovingIsLeftAlone() = runBlocking {
+        val client = SftpClient(SshClientManager())
+        var stalls = 0
+        val result = client.stallGuard(1_000, onStall = { stalls++ }) { moved ->
+            repeat(15) { moved(); kotlinx.coroutines.delay(200) } // 3 s in all, never 1 s without bytes
+            "finished"
+        }
+        assertEquals("finished", result)
+        assertEquals(0, stalls)
+    }
 }

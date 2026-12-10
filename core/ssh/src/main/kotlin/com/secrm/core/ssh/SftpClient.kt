@@ -8,6 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.async
@@ -160,12 +161,52 @@ class SftpClient(private val ssh: SshClientManager, private val idleMs: Long = 6
             throwIfCancelled(shouldCancel)
         }
 
-    /** Like [download], but appends to [out] from byte [from]: continues a partial file from an earlier attempt. */
-    suspend fun downloadFrom(path: String, out: OutputStream, from: Long, shouldCancel: () -> Boolean = { false }, onProgress: (Long) -> Unit = {}) =
+    /**
+     * Like [download], but appends to [out] from byte [from]: continues a partial file from an earlier attempt. With
+     * [stallMs] > 0, no bytes for that long breaks the transfer off (see [stallGuard]).
+     */
+    suspend fun downloadFrom(
+        path: String, out: OutputStream, from: Long, shouldCancel: () -> Boolean = { false }, onProgress: (Long) -> Unit = {},
+        stallMs: Long = 0,
+    ) = stallGuard(stallMs) { moved ->
         run {
-            it.get(path, out, monitor(shouldCancel, onProgress), ChannelSftp.RESUME, from)
+            it.get(path, out, monitor(shouldCancel) { n -> moved(); onProgress(n) }, ChannelSftp.RESUME, from)
             throwIfCancelled(shouldCancel)
         }
+    }
+
+    /**
+     * Runs a transfer [block] that calls `moved()` as bytes go. When none move for [stallMs] (0 = never), [onStall]
+     * runs (by default [abort], which makes the blocked JSch call fail) and the transfer fails with "no data moved for
+     * N s", an [IOException] that [retrying] resumes. A stuck call would otherwise hold the request lock with no error.
+     */
+    internal suspend fun <T> stallGuard(
+        stallMs: Long, onStall: () -> Unit = ::abort, block: suspend (moved: () -> Unit) -> T,
+    ): T {
+        if (stallMs <= 0) return block {}
+        return coroutineScope {
+            val last = java.util.concurrent.atomic.AtomicLong(System.nanoTime())
+            val stalled = java.util.concurrent.atomic.AtomicBoolean()
+            val watch = launch(Dispatchers.IO) {
+                while (true) {
+                    delay(minOf(1_000L, stallMs))
+                    if ((System.nanoTime() - last.get()) / 1_000_000 >= stallMs) { stalled.set(true); runCatching(onStall); break }
+                }
+            }
+            try {
+                val r = block { last.set(System.nanoTime()) }
+                if (stalled.get()) throw IOException("no data moved for ${stallMs / 1000} s")
+                r
+            } catch (t: Throwable) {
+                if (stalled.get() && t !is kotlinx.coroutines.CancellationException) {
+                    throw IOException("no data moved for ${stallMs / 1000} s", t)
+                }
+                throw t
+            } finally {
+                watch.cancel()
+            }
+        }
+    }
 
     /** Size of a remote file, or -1 if it does not exist. */
     suspend fun sizeOf(path: String): Long = run { ch -> runCatching { ch.stat(path).size }.getOrDefault(-1L) }
@@ -174,11 +215,15 @@ class SftpClient(private val ssh: SshClientManager, private val idleMs: Long = 6
      * Writes [input] to [path], appending when [offset] > 0. The caller has already skipped the first [offset]
      * bytes of [input], which must match what the remote file already holds.
      */
-    suspend fun uploadPart(input: InputStream, path: String, offset: Long, shouldCancel: () -> Boolean = { false }, onProgress: (Long) -> Unit = {}) =
+    suspend fun uploadPart(
+        input: InputStream, path: String, offset: Long, shouldCancel: () -> Boolean = { false }, onProgress: (Long) -> Unit = {},
+        stallMs: Long = 0,
+    ) = stallGuard(stallMs) { moved ->
         run {
-            it.put(input, path, monitor(shouldCancel, onProgress), if (offset > 0) ChannelSftp.APPEND else ChannelSftp.OVERWRITE)
+            it.put(input, path, monitor(shouldCancel) { n -> moved(); onProgress(n) }, if (offset > 0) ChannelSftp.APPEND else ChannelSftp.OVERWRITE)
             throwIfCancelled(shouldCancel)
         }
+    }
 
     suspend fun upload(input: InputStream, path: String, shouldCancel: () -> Boolean = { false }, onProgress: (Long) -> Unit = {}) =
         run {
@@ -362,7 +407,7 @@ class SftpClient(private val ssh: SshClientManager, private val idleMs: Long = 6
             val from = if (n == 0 && !resume) 0L else dst.sizeOf(to).takeIf { it in 0..size } ?: 0L
             if (from < size || size == 0L) pipe(
                 produce = { out -> src.downloadFrom(path, out, from, shouldCancel) },
-                consume = { input -> dst.uploadPart(input, to, from, shouldCancel) { b -> onProgress(from + b) } },
+                consume = { input -> dst.uploadPart(input, to, from, shouldCancel, { b -> onProgress(from + b) }) },
                 stallMs = stallMs,
                 onStall = { src.abort(); dst.abort() },
             )
