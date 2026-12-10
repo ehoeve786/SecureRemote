@@ -184,7 +184,7 @@ private fun TailscaleSection(app: SecureRemoteApp) {
         }
         // Android cuts a background app's network unless it runs a foreground service, which
         // would drop the tailnet (and Funnel) as soon as you switch apps.
-        OnOff(st, { ts.start(); McpServerService.start(ctx) }, ts::stop)
+        OnOff(ts, st, { ts.start(); McpServerService.start(ctx) }, ts::stop)
         if (st !is Tunnel.State.Idle) PillButton("Sign out", PillStyle.Ghost, Modifier.fillMaxWidth()) { askSignOut = true }
         if (askSignOut) ConfirmAction(
             "Sign out of Tailscale?",
@@ -218,7 +218,7 @@ private fun WireGuardSection(app: SecureRemoteApp) {
                     ctx.copyToClipboard("wg public key", key, sensitive = false)
                 }
             }
-            OnOff(st, wg::start, wg::stop)
+            OnOff(wg, st, wg::start, wg::stop)
             PillButton("Remove config", PillStyle.Ghost, Modifier.fillMaxWidth()) { askRemove = true }
             if (askRemove) ConfirmAction(
                 "Remove the WireGuard config?",
@@ -270,11 +270,18 @@ private fun NetworkCard(title: String, st: Tunnel.State, blurb: String, content:
     }
 }
 
+/** Connect/Disconnect follow the owner's choice; a tunnel up only for a connection still offers Connect. */
 @Composable
-private fun OnOff(st: Tunnel.State, on: () -> Unit, off: () -> Unit) =
-    if (st is Tunnel.State.Idle || st is Tunnel.State.Failed)
+private fun OnOff(t: Tunnel, st: Tunnel.State, on: () -> Unit, off: () -> Unit) {
+    val ownerOn by t.ownerOn.collectAsState()
+    if (!ownerOn && st !is Tunnel.State.Idle && st !is Tunnel.State.Failed) Text(
+        "Up for an SSH connection. It stops a minute after the last one ends; Connect keeps it on.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    if (!ownerOn || st is Tunnel.State.Idle || st is Tunnel.State.Failed)
         PillButton("Connect", PillStyle.Primary, Modifier.fillMaxWidth()) { on() }
     else PillButton("Disconnect", PillStyle.Danger, Modifier.fillMaxWidth()) { off() }
+}
 
 // ── MCP Server ────────────────────────────────────────────
 
