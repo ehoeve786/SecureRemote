@@ -1,6 +1,6 @@
 # HANDOFF.md
 
-Handoff notes for the next agent or model working on SecureRemote (Claude, Grok, Codex or anyone else). It should be enough to pick up cold. Read `AGENTS.md` first: it is the detailed map of the tree, the security rules, and CI. This file covers what was done, where things stand, the ordered to-do list, open decisions, and how to build and release. **Last updated: 2026-12-09 ≈23:45 Z** (base `main` `6a702bc`).
+Handoff notes for the next agent or model working on SecureRemote (Claude, Grok, Codex or anyone else). It should be enough to pick up cold. Read `AGENTS.md` first: it is the detailed map of the tree, the security rules, and CI. This file covers what was done, where things stand, the ordered to-do list, open decisions, and how to build and release. **Last updated: 2026-12-10 ≈00:15 Z** (base `main` `ac66455`).
 
 **Keep this file and `AGENTS.md` current after every piece of work**, in the same change. That is a standing instruction from the owner.
 
@@ -33,7 +33,7 @@ Timestamps are UTC. Exact ones come from GitHub (PR merge times, commit dates). 
 | 2026-12-09 ≈21:20 Z | #101 `d15a597` | Owner request after the 1.0.503 retest: retries are progress-based (no fixed count; stop after 3 tries in a row with no new bytes; backoff 1 s after progress, 2/4/… s, max 30 s); a stopped transfer keeps its partial and the snackbar offers **Resume**; Cancel asks "Stop, keep partial" / "Delete partial" / "Keep going"; errors say "Stopped at 107.3 MB of 150.0 MB after N tries: …". Same rules for paste, phone upload/download, folder upload and folder save. 172 unit tests pass. |
 | 2026-12-09 ≈22:49 Z | #102 `d176869` | To-do 7: emulator UI and flow tests in CI (6 app tests, test SSH hosts with toxiproxy), plus real app fixes they found: navigating while the activity is stopped crashed on destroy (navigation now waits for STARTED); a paste stuck on a dead SFTP channel hung forever (60 s stall watchdog, `SftpClient.abort`). Google's Maven Central mirror first. |
 | 2026-12-09 23:19 Z | #103 `6a702bc` | Connection form shows what is missing on Save; a refused login says "Authentication failed for user@host"; exit status read after the channel closes (jobs no longer report `exit -1`); emulator test timeouts and logs on cancel; Docker image pulls retried. |
-| 2026-12-09 ≈23:25 Z | #104 | Owner request: connecting to a host no longer opens the Terminal tab by itself. The Hosts screen stays, and the host's card shows Terminal and Files buttons. This applies to Connect, Trust and connect, and the Search network retry. `HostFlowTest` checks it. Also: the emulator tests uninstall stale APKs before installing. Owner approved "merge when green". |
+| 2026-12-10 ≈00:10 Z | #104 `ac66455` (merged) | Owner request: connecting to a host no longer opens the Terminal tab by itself. The Hosts screen stays, and the host's card shows Terminal and Files buttons. This applies to Connect, Trust and connect, and the Search network retry. `HostFlowTest` checks it. Also: the emulator tests uninstall stale APKs before installing. Owner approved "merge when green". |
 | 2026-12-09 ≈23:45 Z | docs | This file and `AGENTS.md` brought up to date after #103 (owner asked via Dispatcher: "apply all proposals"). C3X notes and Related repos restored. |
 
 What #92 changed. The review behind it was sent ≈2026-12-04 16:25 Z; PR opened 2026-12-04 17:25 Z.
@@ -48,12 +48,12 @@ What #92 changed. The review behind it was sent ≈2026-12-04 16:25 Z; PR opened
 
 ### Current state
 
-- `main` CI is green (build, instrumented, publish) through run 525 (`d176869`, #102). Run 530 (`6a702bc`, #103) was running at ≈23:20 Z; #103's last PR runs (528, 529) were green.
-- **On the phone:** `1.0.510-d15a597` (#101), used for checks 3 and 4 ≈2026-12-09 22:09–22:23 Z (Dispatcher). Earlier: `1.0.503-f082cde` (#100) for the check 7 retest ≈21:10 Z, and `1.0.489-c12b4cc` ≈17:30 Z. #102 and #103 are not on the phone yet. To check again: Settings → About shows `versionName`, or `adb shell cmd package list packages --show-versioncode com.secrm` gives the versionCode (= CI run number).
-- **Latest APK** at `https://github.com/ehoeve786/SecureRemote/releases/download/latest/SecureRemote.apk` is from the newest `main` build. Build 530 (`6a702bc`, #103) is the current app code once published; a later build that changes only `HANDOFF.md` and `AGENTS.md` changes nothing on the phone.
-- **Version scheme (#94):** `versionName` = `1.0.<GITHUB_RUN_NUMBER>-<first 7 of GITHUB_SHA>`, `versionCode` = `GITHUB_RUN_NUMBER` (always increases, so a new build installs over an old one). Local builds are `1.0.0-dev` / 1. A build on the phone maps to a commit through its sha.
-- Open PRs: #104 "Stay on Hosts after connecting" (`claude/stay-on-hosts`), owner approved "merge when green". No open issues.
-- Remote branches: `main` and `claude/stay-on-hosts`. `ccr-4bd8d13b-tc9mgo` and `claude/repo-simplify` were merged as #95 and #96 and are gone. `claude/handoff-update` and the unmerged `ccr-8084a41b-x8ln76` (`93e2f8e`, "Add option to log full commands in the MCP audit log", 2026-11-17) were deleted from GitHub on 2026-12-07.
+- `main` CI is green through #104 (`ac66455`, merged ≈00:10 Z); #104's emulator runs ran all 8 app tests on freshly installed APKs. The main build for `ac66455` publishes the APK with "stay on Hosts".
+- **On the phone:** checks 3 and 4 ran on `1.0.510-d15a597` (#101). `1.0.530-6a702bc` (#102 + #103) was sent to the owner ≈23:27 Z; its install is not confirmed. To check: Settings → About shows `versionName`, or `adb shell cmd package list packages --show-versioncode com.secrm` gives the versionCode (= CI run number).
+- **Latest APK** at `https://github.com/ehoeve786/SecureRemote/releases/download/latest/SecureRemote.apk` is from the newest `main` build.
+- **Version scheme (#94):** `versionName` = `1.0.<GITHUB_RUN_NUMBER>-<first 7 of GITHUB_SHA>`, `versionCode` = `GITHUB_RUN_NUMBER` (always increases, so a new build installs over an old one). Local builds are `1.0.0-dev` / 1.
+- Open PRs: this docs tidy. Built locally and waiting for the owner's OK to push: `claude/owner-four` (to-dos 8 and 10, the docs-only CI filter, and to-do 3 proposals 2 and 3). No open issues.
+- Remote branches: `main` and this docs branch.
 
 ### MCP contract and connection model
 
@@ -115,7 +115,7 @@ The comma C3X (IQ.Pilot) is reached as a saved host in this app. Items marked *(
 
 Done: #94 version scheme (merged 2026-12-07 14:48 Z); installed build confirmed on the phone (2026-12-07 ≈16:15 Z).
 
-6. **Findings from the repo-wide review** (found 2026-12-09) — *done in #98 (owner asked 2026-12-09); needs a phone check after merge:*
+6. **Findings from the repo-wide review** (found 2026-12-09) — *done in #98; phone checks 1–4 and 6–9 passed, 5 pending:*
    - Done: `scanKey` uses `SavedConnection.routes()`, the same order as `connectSaved` (test: `NetworkRoutesTest.aDirectOnlyHostIsTriedDirect`).
    - Done: every revocation (agent revoke, Disconnect, Rotate token, storage reset) goes through `SecureRemoteApp` and closes pooled MCP sessions.
    - Done: jobs and snippets write through `StoredList`, which refuses to overwrite an unreadable value; the screens toast "Not saved" (test: `StoredListTest`).
@@ -176,16 +176,7 @@ Done: #94 version scheme (merged 2026-12-07 14:48 Z); installed build confirmed 
    - #104 first CI run (≈23:35 Z): `adb install` failed with `INSTALL_FAILED_UPDATE_INCOMPATIBLE`. The cached AVD had been saved with a `com.secrm` signed by another runner's debug key, and the suite then ran the stale installed APKs ("OK (6 tests)" of 8). #103's runs were not affected: their installs succeeded and 8 tests ran. `emulator-tests.sh` now uninstalls both packages first and stops if an install fails.
    - Owner request (≈21:25 Z): dependencies resolve from Google's Maven Central mirror first (`settings.gradle.kts`), with Maven Central as fallback. A #102 build had failed on HTTP 429 (Too Many Requests) from `repo.maven.apache.org`.
    - First CI run (≈21:10 Z, PR #102): the library tests ran, but `EncryptedConfigStoreTest.valuesAndKeyNamesAreNotStoredInPlaintext` failed with "prefs file should exist". The store writes with `apply()` (asynchronous) and the test read the file at once, so this was a race in the test, not a store bug. The test now waits up to 5 s for the write. The app suite never started: download-artifact drops the common path prefix, so the APKs were in `test-apks/debug/` and `test-apks/androidTest/debug/`. `emulator-tests.sh` now looks them up by name.
-   - The app ships `arm64-v8a` only and CI's emulator is x86_64. First try the arm64 APK under the API 34 image's ARM translation. If the Go runtime or libvterm misbehaves there, add an x86_64 ABI only under a CI flag (`-Pemulator`); the phone APK stays arm64-only.
-   - Test hosts: two OpenSSH containers on the runner (A `10.0.2.2:2222`, B `:2223` from the emulator), with `toxiproxy` in front of one so a test can cut a transfer part way and check the resume. Tailscale/WireGuard paths are not covered (they need a tailnet); see "On-device tests (PocketPilot)".
-   - New `app/src/androidTest` (Compose UI tests, `testTag`s on the key controls):
-     - host add/edit, host-key prompt, trust, connected; a rename persists and jobs follow it;
-     - Files: list, upload/download through a test content provider (the system picker is not driven), paste A → B with a forced cut and resume, byte-exact check;
-     - snippets and jobs persist across activity recreate;
-     - MCP: start the server, call `127.0.0.1:7823` with the local token, `ssh.forward_port`, Rotate token closes it, revoke an agent; Audit shows the entries with commands redacted.
-   - CI: `build` also assembles the debug app and test APKs and uploads them; `instrumented` `needs: build`, installs them, and runs everything on one API 34 x86_64 AVD (cached, with a snapshot). It keeps the free-disk step and `disk-size: 4G`, runs on every push and PR, and retries the whole suite once. Expect about +10–15 min.
-   - Risks to check first: Go under ARM translation; whether Keystore-bound keys need a screen lock or biometric on the emulator; emulator flakiness.
-   - Built: `app/src/androidTest/kotlin/com/secrm/` `TestEnv` (hosts, toxiproxy, helpers), `HostFlowTest`, `PersistenceTest`, `TransferFlowTest`, `McpFlowTest`; `.github/scripts/test-hosts.sh` (linuxserver/openssh-server ×2 with the ssh-tunnel mod, toxiproxy 2.9.0) and `.github/scripts/emulator-tests.sh`; `-Psecrm.emulator=true` adds x86_64 to the Go library, libvterm and the debug APK (the phone build stays arm64-only, checked).
+   - The original plan (ARM translation first, five test areas) is complete: the CI test APKs carry an x86_64 ABI (`-Psecrm.emulator=true`), and all five areas are covered.
    - *Done when* the suite runs green on CI for two consecutive pushes and covers the five areas above. **Met:** #103's PR runs 528 and 529 and `main` run 525 (#102) were green with all 6 app tests.
 
 8. **Stall watchdog for phone uploads and downloads** (found ≈22:23 Z in #102's CI). Pastes break off after `SftpClient.STALLED_MS` (60 s) with no bytes and resume; plain uploads, downloads, folder upload and folder save do not, so a stuck channel can hang them with no error.

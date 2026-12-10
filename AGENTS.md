@@ -281,7 +281,7 @@ MCP connectors have reported 502 / `CLIENT_HTTP_NOT_IMPLEMENTED` disconnects (â‰
 
 Phone uploads, downloads, folder upload and folder save have no stall watchdog: a JSch call on a stuck channel can hang them with no error while keepalives still pass. Only cross-host pastes break off after 60 s with no bytes (#102). HANDOFF to-do 8.
 
-No open GitHub issues at the time this file was written. Open PR: #104 (`claude/stay-on-hosts`).
+No open GitHub issues at the time this file was written.
 
 TODOs in the tree (both in the vendored terminal):
 
