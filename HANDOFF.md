@@ -1,6 +1,6 @@
 # HANDOFF.md
 
-Handoff notes for the next agent or model working on SecureRemote (Claude, Grok, Codex or anyone else). It should be enough to pick up cold. Read `AGENTS.md` first: it is the detailed map of the tree, the security rules, and CI. This file covers what was done, where things stand, the ordered to-do list, open decisions, and how to build and release. **Last updated: 2026-12-10 ≈17:35 Z** (base `main` `6bf8ad4`).
+Handoff notes for the next agent or model working on SecureRemote (Claude, Grok, Codex or anyone else). It should be enough to pick up cold. Read `AGENTS.md` first: it is the detailed map of the tree, the security rules, and CI. This file covers what was done, where things stand, the ordered to-do list, open decisions, and how to build and release. **Last updated: 2026-12-10 ≈18:15 Z** (base `main` `9e44d34`).
 
 **Keep this file and `AGENTS.md` current after every piece of work**, in the same change. That is a standing instruction from the owner.
 
@@ -37,7 +37,8 @@ Timestamps are UTC. Exact ones come from GitHub (PR merge times, commit dates). 
 | 2026-12-10 ≈00:25 Z | branch `claude/owner-four` (owner: push and merge when green) | Owner decisions via the Dispatcher. (a) Phone uploads and downloads get the 60 s stall guard (`SftpClient.stallGuard`, `downloadFrom`/`uploadPart` `stallMs`), and a stall resumes like a lost connection. (b) "Save to phone" label and a folder-picker hint. (c) 502s investigated (to-do 3); the owner chose proposals (2) and (3), and both are built: 503 + Retry-After + a "tap to start" notice (never an auto-start), DELETE 405, protocol-version echo. (d) CI skips docs-only pushes and PRs. (e) To-do 9: partials kept for Resume survive the 7-day prune (30 days). Tests: `SftpRetryTest` (stall guard), `FilesUiTest`, `WorkflowTest`, `PrunePartialsTest`, Go proxy tests, `McpProtocolTest`, `McpServerIntegrationTest`. |
 | 2026-12-10 ≈00:55 Z | #106 `ed23735` (merged); docs `1f7a081` | `claude/owner-four` merged after green CI (emulator `OK (9 tests)`); APK 1.0.543-ed23735 sent to the owner. Stale stall-watchdog and 7-day-prune notes fixed in both docs. |
 | 2026-12-10 ≈03:15 Z | README rewrite | To-do 4 at the owner's request: the README now matches the tree (features, MCP tools, connecting a client, security defaults, stack, all 12 modules, build) and points to `AGENTS.md` / `HANDOFF.md`. Docs only, so CI does not build. |
-| 2026-12-10 ≈17:35 Z | branch `claude/tunnel-on-demand` (local, awaiting owner OK) | Owner asked for to-do 5 and a HANDOFF tidy. Connects hold a tunnel instead of turning it on (`Tunnel.acquire`/`release`/`open`, `TunnelUsers`, `TunnelProxy` release on close); a tunnel the owner left off stops 60 s after the last connection. `/simplify` (4 reviewers) applied: simpler timer, `restart` reuses `halt`, lease logic moved into `Tunnel.open`, poll woken for a waiting connect, virtual-time tests; skipped: drop `TunnelProxy.held` (nulling `conn` would turn a late read into an NPE), skip the idle timer when enabled (negligible). `/code-review` (medium, 6 kept of 10) fixed: Settings offers Connect while a tunnel is up only for connections (`Tunnel.ownerOn`); a new WireGuard config restarts a tunnel running for connections; Funnel only while the owner has Tailscale on; `Tunnel.open` fails fast on Failed/NeedsAuth; the poll drops a stale status after halt. 189 unit tests pass, debug APK builds. To-dos 8–10 now say "done in #106". |
+| 2026-12-10 ≈17:35 Z | #107 `9e44d34` (merged; branch `claude/tunnel-on-demand`) | Owner asked for to-do 5 and a HANDOFF tidy. Connects hold a tunnel instead of turning it on (`Tunnel.acquire`/`release`/`open`, `TunnelUsers`, `TunnelProxy` release on close); a tunnel the owner left off stops 60 s after the last connection. `/simplify` (4 reviewers) applied: simpler timer, `restart` reuses `halt`, lease logic moved into `Tunnel.open`, poll woken for a waiting connect, virtual-time tests; skipped: drop `TunnelProxy.held` (nulling `conn` would turn a late read into an NPE), skip the idle timer when enabled (negligible). `/code-review` (medium, 6 kept of 10) fixed: Settings offers Connect while a tunnel is up only for connections (`Tunnel.ownerOn`); a new WireGuard config restarts a tunnel running for connections; Funnel only while the owner has Tailscale on; `Tunnel.open` fails fast on Failed/NeedsAuth; the poll drops a stale status after halt. 189 unit tests pass, debug APK builds. To-dos 8–10 now say "done in #106". |
+| 2026-12-10 ≈18:15 Z | — | #107 merged after green CI (emulator `OK (9 tests)` on both runs); APK 1.0.546-9e44d34 sent and installed. Owner decisions via the Dispatcher: make the emulator job a required check after 7 green days with no flakes (earliest 2026-12-17, with the owner's OK); run the phone checks through PocketPilot when the owner says they are free. |
 | 2026-12-09 ≈23:45 Z | docs | This file and `AGENTS.md` brought up to date after #103 (owner asked via Dispatcher: "apply all proposals"). C3X notes and Related repos restored. |
 
 What #92 changed. The review behind it was sent ≈2026-12-04 16:25 Z; PR opened 2026-12-04 17:25 Z.
@@ -52,12 +53,12 @@ What #92 changed. The review behind it was sent ≈2026-12-04 16:25 Z; PR opened
 
 ### Current state
 
-- `main` CI is green through #106 (`ed23735`); its emulator runs passed all 9 app tests. Later `main` commits are docs only. Latest APK 1.0.543-ed23735, sent to the owner.
-- **On the phone:** checks 3 and 4 ran on `1.0.510-d15a597` (#101). `1.0.530-6a702bc` (#102 + #103) was sent to the owner ≈23:27 Z; its install is not confirmed. To check: Settings → About shows `versionName`, or `adb shell cmd package list packages --show-versioncode com.secrm` gives the versionCode (= CI run number).
+- `main` CI is green through #107 (`9e44d34`); its emulator runs passed all 9 app tests. Latest APK 1.0.546-9e44d34, sent to the owner.
+- **On the phone:** `1.0.546-9e44d34` (#107) is installed (owner, via the Dispatcher, 2026-12-10 ≈18:10 Z). The phone checks still to run are to-do 5, to-do 11, check 5 of to-do 6, the 503 "tap to start" notice (to-do 3) and to-dos 1–2 (#92/#93). Run them yourself through PocketPilot, but only when the owner says they are free. To read the installed build: Settings → About shows `versionName`, or `adb shell cmd package list packages --show-versioncode com.secrm` gives the versionCode (= CI run number).
 - **Latest APK** at `https://github.com/ehoeve786/SecureRemote/releases/download/latest/SecureRemote.apk` is from the newest `main` build.
 - **Version scheme (#94):** `versionName` = `1.0.<GITHUB_RUN_NUMBER>-<first 7 of GITHUB_SHA>`, `versionCode` = `GITHUB_RUN_NUMBER` (always increases, so a new build installs over an old one). Local builds are `1.0.0-dev` / 1.
-- No open PRs or issues. Built locally, reviewed, waiting for the owner's OK to push: `claude/tunnel-on-demand` (to-do 5).
-- Remote branches: `main`.
+- No open PRs or issues.
+- Remote branches: `main` and the merged `claude/tunnel-on-demand`.
 
 ### MCP contract and connection model
 
@@ -223,7 +224,8 @@ For what the emulator cannot cover: the real Tailscale and router path, real hos
 ### Open questions and decisions waiting on the owner
 
 
-- ~~Item 5: go ahead with the tunnel change?~~ Answered: yes (owner, 2026-12-10 ≈17:00 Z); built on `claude/tunnel-on-demand`.
+- **Emulator job as a required check** (owner decision, 2026-12-10 ≈18:10 Z, via the Dispatcher): make `instrumented` a required status check on `main` once it has been green for 7 days with no flakes. The clock started on 2026-12-10 with #107 (runs 544–546, all green on the first try). The earliest date is **2026-12-17**, if no run between now and then fails or needs a re-run (a flake resets the clock). Then ask the owner to OK the branch-protection change and apply it. Until then it is not required.
+- ~~Item 5: go ahead with the tunnel change?~~ Answered: yes (owner, 2026-12-10 ≈17:00 Z). Merged in #107 (`9e44d34`).
 - ~~Item 3: which proposals?~~ Answered: (2) and (3), not (1). Merged in #106.
 - ~~Docs-only pushes republish the APK~~: answered (owner, ≈00:00 Z). `build.yml` now ignores `**/*.md` and `LICENSE` on push and pull_request (#106; test `WorkflowTest`).
 

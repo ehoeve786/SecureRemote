@@ -236,7 +236,7 @@ Removing either step will fail the instrumented job again on stock runners. The 
 
 Squash-merge subjects, newest first. Do not treat this as a changelog.
 
-- Branch `claude/tunnel-on-demand` (not merged): connects bring a tunnel up without turning it on (HANDOFF to-do 5).
+- **#107** `9e44d34` — connects bring a tunnel up without turning it on (HANDOFF to-do 5); Settings offers Connect for a tunnel up only for a connection; Funnel only while the owner has Tailscale on.
 - README rewritten to match the tree (to-do 4).
 - **#106** `ed23735` — stall guard for phone transfers (60 s, then resume); resumable partials kept 30 days; "Save to phone" label and folder-picker hint; CI skips docs-only commits; 503 plus owner notice for a stopped MCP server; `initialize` echoes supported protocol versions; `DELETE /mcp` is 405.
 - **#104** — connecting stays on Hosts (no automatic jump to Terminal); emulator tests uninstall stale APKs before installing.
@@ -293,6 +293,6 @@ TODOs in the tree (both in the vendored terminal):
 
 `McpProtocol`'s header comment still says the audit path is shared with an in-app agent "once that exists". There is no in-app MCP client in the tree; agents talk to the HTTP server.
 
-The instrumented job stays fragile on runner disk. Keep the free-space step and `disk-size: 4G`.
+The instrumented job stays fragile on runner disk. Keep the free-space step and `disk-size: 4G`. It is not a required check yet: the owner wants it required after 7 days green with no flakes (earliest 2026-12-17; see HANDOFF open decisions).
 
 Emulator app tests: the test hosts must keep `PerSourcePenalties no` (`test-hosts.sh`), or OpenSSH refuses the emulator's single source address after the app's host-key scans. Test HTTP goes through `TestEnv.rawHttp`, because the app's cleartext ban also applies to `HttpURLConnection` in the test process. Navigation-compose must stay on a release that matches the lifecycle version the Compose BOM pulls in (2.9.x with lifecycle 2.9.x); 2.8.1 with lifecycle 2.9 crashed when the activity was destroyed right after a navigation.
