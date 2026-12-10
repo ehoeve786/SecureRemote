@@ -1,12 +1,12 @@
 # AGENTS.md
 
-Notes for people and coding agents in this tree. Update this file in the same change as any work you do here (see Conventions). Prefer the code and `git log` over the root README when they disagree: the README still calls `core:tunnel` a mock, lists an MCP Kotlin SDK this repo does not depend on, and omits `terminal`, `gonet`, and `mcp`.
+Notes for people and coding agents in this tree. Update this file in the same change as any work you do here (see Conventions). The root README is the short overview (install, features, MCP tools, modules, build) and points here; keep it in step when a module, tool or default changes. Prefer the code and `git log` over either file when they disagree.
 
 ## What this is
 
 Secure Remote Manager (MCP Server Edition) is an Android app (`applicationId` `com.secrm`). It is a lightweight SSH client and an MCP server that exposes the owner's saved SSH connections to AI agents (Claude, Grok, and any client that can send a bearer token). License Apache-2.0. Default branch `main`. Gradle root name `SecureRemoteManager`.
 
-Stack that is actually in the build files: Kotlin (JVM 17), Jetpack Compose (Material 3), JSch (`com.github.mwiede:jsch`), Ktor CIO 3.0.3, AndroidX Security-Crypto. MCP is hand-rolled in `core/server-mcp` against protocol `2024-11-05` (`initialize`, `notifications/initialized`, `ping`, `tools/list`, `tools/call`). There is no ViewModel layer; the README's "MVVM" line does not match the tree. State lives on `SecureRemoteApp`, `HostSessions`, the `app/.../data` stores, and Compose state.
+Stack that is actually in the build files: Kotlin (JVM 17), Jetpack Compose (Material 3), JSch (`com.github.mwiede:jsch`), Ktor CIO 3.0.3, AndroidX Security-Crypto. MCP is hand-rolled in `core/server-mcp` (protocol 2025-06-18, 2025-03-26 and 2024-11-05; `initialize`, `notifications/initialized`, `ping`, `tools/list`, `tools/call`). There is no ViewModel layer. State lives on `SecureRemoteApp`, `HostSessions`, the `app/.../data` stores, and Compose state.
 
 App SDK: `minSdk` 30 (auth-bound Keystore), `targetSdk` 34, `compileSdk` 37, NDK `arm64-v8a` only. `versionCode` is `GITHUB_RUN_NUMBER` in CI, else 1. `versionName` is `1.0.<run>-<short sha>` in CI (`GITHUB_RUN_NUMBER`, first 7 of `GITHUB_SHA`), else `1.0.0-dev`. Settings → About shows the installed `versionName` from the package manager, so the commit can be read off the phone.
 
@@ -24,7 +24,7 @@ Update this section when a path is added, moved, or removed. App unit tests live
 | `gradle.properties` | JVM args, AndroidX, official Kotlin style, `compileSdk` 37 suppression. |
 | `.gitignore` | Ignores `.gradle/`, `build/`, `.cxx/`, `local.properties`, IDE files, `*.keystore` / `*.jks` / `signing.jks`, and `libs/*.aar` (keeps `libs/.gitkeep`). |
 | `LICENSE` | One-line Apache-2.0 pointer, not the full license text. |
-| `README.md` | Short product blurb. Behind the tree; see the note at the top of this file. |
+| `README.md` | Overview for people: install link, features, MCP tools, connecting an AI client, security defaults, modules, build. Points to `AGENTS.md` and `HANDOFF.md`. |
 | `AGENTS.md` | This file. |
 | `HANDOFF.md` | Handoff for any agent (Claude, Grok, Codex): what was done (with PR refs), current state and how to read the installed version, ordered TODO with acceptance criteria, open decisions for the owner, build/CI/release steps, and approval rules. SecureRemote only. |
 | `libs/.gitkeep` | Placeholder. Local AARs dropped in `libs/` are not committed. |
@@ -96,7 +96,7 @@ Each module has its own `build.gradle.kts`. Kotlin sources use the path `src/mai
 
 | Module | Key files |
 | --- | --- |
-| `core/design` | `Theme.kt` (`SecrmTheme`, `Palette`, `GlassCard`, `PillButton`), `Components.kt` (`StatusPill`, `SectionHeader`, `Tag`), `Icons.kt` (`SecrmIcons`). The README calls this Aurora. On-disk path is `src/main/kotlin/com/secrm/core/design/`, but the package and namespace are `com.secrm.design`. No tests. |
+| `core/design` | `Theme.kt` (`SecrmTheme`, `Palette`, `GlassCard`, `PillButton`), `Components.kt` (`StatusPill`, `SectionHeader`, `Tag`), `Icons.kt` (`SecrmIcons`). On-disk path is `src/main/kotlin/com/secrm/core/design/`, but the package and namespace are `com.secrm.design`. No tests. |
 | `core/security` | `EncryptedConfigStore.kt` only. Instrumented test: `src/androidTest/.../EncryptedConfigStoreTest.kt` (needs Android Keystore; writes use `apply()`, so a test that reads the prefs file must wait for it). No JVM unit test. |
 | `core/ssh` | `SshClientManager.kt` (connect, exec, PTY, forwards, host-key scan, `rediscover`; `execResult` waits for the channel to close before reading the exit status, and `ExecResult.exitKnown` is false when the server sent none), `SshAuth.kt` (password or PEM), `SftpClient.kt` (also `stream`/`streamResuming`/`pipe` for cross-host copies, `retrying`/`retryable`/`backoffMs` for progress-based resume after a lost connection, `SftpStreamException`, `TransferIncomplete`, `sizeText`), `Shell.kt` (`shellQuote`, the one POSIX quoting rule; SFTP copy, MCP tools, snippets and the Files → Terminal `cd` use it), `LocalNetwork.kt` (`isPrivateIpv4`, `localIpv4Addresses`). Unit tests: `src/test/.../SshIntegrationTest.kt` (in-process Apache SSHD), `SftpPipeTest.kt` and `SftpRetryTest.kt`. |
 | `core/domain` | `Tool.kt` (`ToolSpec`, `ToolResult`, `CallDispatcher`, `Session`), `ActionSignature.kt`, `Bytes.kt` (`toHex`, `hexToBytes`, `sha256`, `sha256Hex`, `randomHex`, `constantTimeEquals`; use these for tokens, ids and hashes rather than inline `%02x` / `MessageDigest`), `SecretText.kt` (the one list of credential patterns: `scrub` for tool output, `scrubForAudit` adds 40+ char base64/hex runs). Tests: `CallDispatcherTest.kt`, `ActionSignatureTest.kt`, `BytesTest.kt`, `SecretTextTest.kt`. |
@@ -236,6 +236,7 @@ Removing either step will fail the instrumented job again on stock runners. The 
 
 Squash-merge subjects, newest first. Do not treat this as a changelog.
 
+- README rewritten to match the tree (to-do 4).
 - **#106** `ed23735` — stall guard for phone transfers (60 s, then resume); resumable partials kept 30 days; "Save to phone" label and folder-picker hint; CI skips docs-only commits; 503 plus owner notice for a stopped MCP server; `initialize` echoes supported protocol versions; `DELETE /mcp` is 405.
 - **#104** — connecting stays on Hosts (no automatic jump to Terminal); emulator tests uninstall stale APKs before installing.
 - **#103** `6a702bc` — the connection form shows what is missing on Save; a refused login says "Authentication failed for user@host"; exec reads the exit status after the channel closes (jobs no longer report `exit -1`, `[exit unknown]` when none arrives); emulator per-test timeouts, logs on cancel, test-host image pulls retried.
