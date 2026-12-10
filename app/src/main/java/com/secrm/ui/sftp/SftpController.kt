@@ -113,12 +113,36 @@ class SftpController(
         private const val PARTIAL_DIR = "sftp-partial"
         private const val PARTIAL_MAX_AGE_MS = 7 * 24 * 60 * 60_000L
 
-        /** Deletes partial downloads untouched for 7 days: a changed remote file leaves its old partial behind. */
+        /** How long a partial kept for Resume (a stopped download or save) survives the start-up prune. */
+        internal const val KEPT_PARTIAL_MAX_AGE_MS = 30 * 24 * 60 * 60_000L
+        private const val KEEP_SUFFIX = ".keep"
+
+        /**
+         * At app start: deletes partial downloads untouched for 7 days (a changed remote file leaves its old partial
+         * behind, a crash leaves an abandoned one). A partial whose transfer stopped and was kept for Resume carries a
+         * marker ([markKept]) and lasts 30 days, so downloading the same file again still continues it.
+         */
         fun prunePartials(cacheDir: java.io.File, now: Long = System.currentTimeMillis()) {
-            java.io.File(cacheDir, PARTIAL_DIR).listFiles()?.forEach { f ->
-                if (f.isFile && now - f.lastModified() > PARTIAL_MAX_AGE_MS) f.delete()
+            val files = java.io.File(cacheDir, PARTIAL_DIR).listFiles() ?: return
+            for (f in files) {
+                if (!f.isFile) continue
+                if (f.name.endsWith(KEEP_SUFFIX)) {
+                    if (!java.io.File(f.path.removeSuffix(KEEP_SUFFIX)).exists()) f.delete() // its partial is gone
+                    continue
+                }
+                val marker = keepMarker(f)
+                val maxAge = if (marker.exists()) KEPT_PARTIAL_MAX_AGE_MS else PARTIAL_MAX_AGE_MS
+                if (now - f.lastModified() > maxAge) { f.delete(); marker.delete() }
             }
         }
+
+        private fun keepMarker(partial: java.io.File) = java.io.File(partial.path + KEEP_SUFFIX)
+
+        /** Marks [partial] as kept for Resume: its transfer stopped and the owner may start it again. */
+        internal fun markKept(partial: java.io.File) { if (partial.exists()) runCatching { keepMarker(partial).createNewFile() } }
+
+        /** Deletes [partial] and its marker: the file is complete, or the owner deleted the partial. */
+        internal fun discardPartial(partial: java.io.File) { partial.delete(); keepMarker(partial).delete() }
     }
 
     /** Call when the screen shows: starts at the home folder for a new session, otherwise keeps what it had. */
@@ -290,7 +314,7 @@ class SftpController(
             val partial = partialFile(e)
             resumeAction = { download(e, dest) }
             dropPartial = {
-                partial.delete()
+                discardPartial(partial)
                 runCatching { DocumentsContract.deleteDocument(app.contentResolver, dest) }
             }
             fetchPartial(e, partial, setProgress)
@@ -298,7 +322,7 @@ class SftpController(
             withContext(Dispatchers.IO) {
                 app.contentResolver.openOutputStream(dest)!!.use { out -> partial.inputStream().use { it.copyTo(out) } }
             }
-            partial.delete()
+            discardPartial(partial)
             dropPartial = null
         }
     }
@@ -307,7 +331,15 @@ class SftpController(
      * Brings [partial] up to all of [e], continuing what it holds; a lost connection is resumed for as long as
      * attempts make progress.
      */
-    private suspend fun fetchPartial(e: SftpEntry, partial: java.io.File, setProgress: (Long) -> Unit) =
+    private suspend fun fetchPartial(e: SftpEntry, partial: java.io.File, setProgress: (Long) -> Unit) = try {
+        fetchPartialOnce(e, partial, setProgress)
+    } catch (t: Throwable) {
+        // Stopped with bytes kept: Resume (or the same download later) continues it, so the start-up prune keeps it longer.
+        markKept(partial)
+        throw t
+    }
+
+    private suspend fun fetchPartialOnce(e: SftpEntry, partial: java.io.File, setProgress: (Long) -> Unit) =
         SftpClient.retrying({ cancelRequested }, ::noteRetry, held = { partial.length() }, size = e.size) { _ ->
             if (e.size > 0 && partial.length() == e.size) return@retrying
             val resume = partial.length().takeIf { it in 1 until e.size } ?: 0L
@@ -361,7 +393,7 @@ class SftpController(
         } else {
             if (resume && have[e.name] == e.size) return
             val partial = partialFile(e)
-            dropPartial = { partial.delete() }
+            dropPartial = { discardPartial(partial) }
             fetchPartial(e, partial, setProgress)
             if (cancelRequested) return
             // Created only now, so a stopped save never leaves a truncated file in the folder the user picked.
@@ -373,7 +405,7 @@ class SftpController(
                 runCatching { DocumentsContract.deleteDocument(resolver, f) }
                 throw t
             }
-            partial.delete()
+            discardPartial(partial)
             dropPartial = null
         }
     }
