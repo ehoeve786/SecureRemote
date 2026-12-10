@@ -30,7 +30,7 @@ Update this section when a path is added, moved, or removed. App unit tests live
 | `libs/.gitkeep` | Placeholder. Local AARs dropped in `libs/` are not committed. |
 | `.github/workflows/build.yml` | The only workflow. Jobs: `build` (Go tests, unit tests, signed release APK on `main`, plus debug and test APKs with x86_64 on every run), `publish` (upload `SecureRemote.apk` to the `latest` release), `instrumented` (emulator; `needs: build`). |
 | `.github/scripts/test-hosts.sh` | Starts the CI test SSH hosts: two `linuxserver/openssh-server` containers (ssh-tunnel mod, user `tester`), host A on :2222 and host B behind toxiproxy on :22230 (toxiproxy API :8474). Images are pulled with up to 5 tries (registries rate-limit runners with `toomanyrequests`). |
-| `.github/scripts/emulator-tests.sh` | Runs inside the emulator step: library instrumented tests, then installs the app and test APKs and runs `am instrument` with the host arguments. The app suite is retried once as a whole. Each test has a 5 min timeout (`TEST_TIMEOUT_MS`); the step has `timeout-minutes: 30`, and logs are uploaded on failure or cancel. |
+| `.github/scripts/emulator-tests.sh` | Runs inside the emulator step: library instrumented tests, then installs the app and test APKs and runs `am instrument` with the host arguments. It uninstalls `com.secrm` and `com.secrm.test` first (the cached AVD can hold a copy signed with another runner's debug key, which made the install fail and the suite run stale APKs) and stops if either install fails. The app suite is retried once as a whole. Each test has a 5 min timeout (`TEST_TIMEOUT_MS`); the step has `timeout-minutes: 30`, and logs are uploaded on failure or cancel. |
 
 ### `app/`
 
@@ -79,7 +79,7 @@ Android application, namespace and `applicationId` `com.secrm`. Sources under `a
 | `ui/SensitiveClip.kt` | `sensitiveClip` (sets `IS_SENSITIVE`) and `Context.copyToClipboard`, which every copy button uses (`sensitive = false` only for public values: URLs, public keys, paths). |
 | `ui/KeystoreRecoveryPrompt.kt` | Shown when the encrypted store cannot be opened. |
 | `ui/common/States.kt` | Empty / error / not-connected `StateMessage`. |
-| `ui/dashboard/DashboardScreen.kt` | Host list and edit sheet (route, MCP exec/read, IP rediscover). The sheet validates on Save (`FormField`): each problem is shown on its field and the sheet scrolls to the first; Save never fails silently. |
+| `ui/dashboard/DashboardScreen.kt` | Host list and edit sheet (route, MCP exec/read, IP rediscover). A connect stays on Hosts (owner's choice): the connected card offers Terminal and Files; nothing navigates by itself. The sheet validates on Save (`FormField`): each problem is shown on its field and the sheet scrolls to the first; Save never fails silently. |
 | `ui/terminal/TerminalScreen.kt` | Shell tab. |
 | `ui/terminal/SnippetSheet.kt` | Pick or edit a snippet to insert. |
 | `ui/terminal/PortForwardSheet.kt` | Local forwards on the live SSH session. |
@@ -235,7 +235,7 @@ Removing either step will fail the instrumented job again on stock runners. The 
 
 Squash-merge subjects, newest first. Do not treat this as a changelog.
 
-- **#104** (open) — stay on Hosts after connecting (`claude/stay-on-hosts`).
+- **#104** — connecting stays on Hosts (no automatic jump to Terminal); emulator tests uninstall stale APKs before installing.
 - **#103** `6a702bc` — the connection form shows what is missing on Save; a refused login says "Authentication failed for user@host"; exec reads the exit status after the channel closes (jobs no longer report `exit -1`, `[exit unknown]` when none arrives); emulator per-test timeouts, logs on cancel, test-host image pulls retried.
 - **#102** `d176869` — emulator UI and flow tests in CI; navigation waits for STARTED (crash on destroy after a background connect); paste stall watchdog (60 s); Google Maven Central mirror.
 - **#101** — transfer retries are progress-based (stop after 3 attempts with no new bytes, backoff max 30 s); a stopped transfer keeps its partial and offers Resume; Cancel asks before deleting it; errors give the total copied vs the size.

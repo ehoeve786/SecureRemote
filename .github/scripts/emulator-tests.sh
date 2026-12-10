@@ -18,7 +18,12 @@ TEST_TIMEOUT_MS=300000
 app_apk=$(find test-apks -name app-debug.apk | head -1)
 test_apk=$(find test-apks -name app-debug-androidTest.apk | head -1)
 echo "APKs: ${app_apk:-missing} ${test_apk:-missing}"
-"$adb" install -r -t -g "$app_apk" && "$adb" install -r -t "$test_apk" || status=1
+# The cached AVD can hold an older com.secrm signed with another runner's debug key; installing over it fails and the
+# suite would run the stale APKs. Remove both first so each run tests what it just built.
+"$adb" uninstall com.secrm >/dev/null 2>&1 || true
+"$adb" uninstall com.secrm.test >/dev/null 2>&1 || true
+"$adb" install -t -g "$app_apk" && "$adb" install -t "$test_apk" || status=1
+if [ "$status" -ne 0 ]; then echo "::error::installing the app or test APK failed; not running the app suite on stale APKs"; exit 1; fi
 
 run_app_tests() {
   "$adb" logcat -c || true

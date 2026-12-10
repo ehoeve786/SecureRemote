@@ -130,7 +130,7 @@ fun DashboardScreen(
                                                 val e = app.sessions.connect(c, a)
                                                 connections = app.connections.list()
                                                 connecting = null
-                                                if (e == null) onOpenShell() else { connectError = e; failed = c to a }
+                                                if (e != null) { connectError = e; failed = c to a }
                                             }
                                         }, Modifier.align(Alignment.End)) { Text("Search network for ${c.name}") }
                                     }
@@ -170,9 +170,9 @@ fun DashboardScreen(
                                     val err = app.sessions.connect(conn, auth)
                                     connections = app.connections.list() // host or key may have been updated
                                     connecting = null
+                                    // A connect stays on Hosts: the card's Terminal and Files buttons are the owner's choice.
                                     if (err == null) {
                                         failed = null
-                                        onOpenShell()
                                     } else {
                                         connectError = err
                                         failed = conn to auth
@@ -237,7 +237,7 @@ fun DashboardScreen(
                         val err = app.sessions.connect(p.conn, p.auth, approvedKey = p.key)
                         connections = app.connections.list()
                         connecting = null
-                        if (err == null) onOpenShell() else connectError = err
+                        if (err != null) connectError = err
                     }
                 }) { Text("Trust and connect") }
             },
