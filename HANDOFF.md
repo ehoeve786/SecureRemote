@@ -63,7 +63,7 @@ What #92 changed. The review behind it was sent ≈2026-12-04 16:25 Z; PR opened
 - **Version scheme (#94):** `versionName` = `1.0.<GITHUB_RUN_NUMBER>-<first 7 of GITHUB_SHA>`, `versionCode` = `GITHUB_RUN_NUMBER` (always increases, so a new build installs over an old one). Local builds are `1.0.0-dev` / 1.
 - No open PRs or issues.
 - Remote branches: `main` only (checked 2026-12-11). `ccr-8084a41b-x8ln76` (one commit, `93e2f8e` "Add option to log full commands in the MCP audit log", 2026-11-17) was on GitHub on 2026-12-05 and was deleted before 2026-12-11 without being merged; see Open questions.
-- The owner's other checkout, `D:/GitHub/ehoeve786/SecureRemote`, is on a detached HEAD at `a2f610a` (checked 2026-12-11). A branch cleanup left it there because the Kepler worktree holds `main`. It does not follow `main` until someone runs `git switch main` in it (this works only when no other worktree has `main` checked out).
+- Local checkouts (2026-12-11): `D:/GitHub/ehoeve786/SecureRemote` has `main` checked out. The Kepler worktree `Secur-main-8672b` is on a detached HEAD, because git allows only one worktree on a branch. To work on `main` there, switch D: off `main` first.
 
 ### MCP contract and connection model
 
