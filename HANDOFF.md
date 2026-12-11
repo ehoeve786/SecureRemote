@@ -43,6 +43,7 @@ Timestamps are UTC. Exact ones come from GitHub (PR merge times, commit dates). 
 | 2026-12-10 17:48 Z | #107 `9e44d34` (branch `claude/tunnel-on-demand`, since deleted) | Owner asked for to-do 5 and a HANDOFF tidy. Connects hold a tunnel instead of turning it on (`Tunnel.acquire`/`release`/`open`, `TunnelUsers`, `TunnelProxy` release on close); a tunnel the owner left off stops 60 s after the last connection. `/simplify` (4 reviewers) applied: simpler timer, `restart` reuses `halt`, lease logic moved into `Tunnel.open`, poll woken for a waiting connect, virtual-time tests; skipped: drop `TunnelProxy.held` (nulling `conn` would turn a late read into an NPE), skip the idle timer when enabled (negligible). `/code-review` (medium, 6 kept of 10) fixed: Settings offers Connect while a tunnel is up only for connections (`Tunnel.ownerOn`); a new WireGuard config restarts a tunnel running for connections; Funnel only while the owner has Tailscale on; `Tunnel.open` fails fast on Failed/NeedsAuth; the poll drops a stale status after halt. 189 unit tests pass, debug APK builds. To-dos 8–10 now say "done in #106". |
 | 2026-12-10 ≈18:15 Z | — | #107 merged after green CI (emulator `OK (9 tests)` on both runs); APK 1.0.546-9e44d34 sent and installed. Owner decisions via the Dispatcher: make the emulator job a required check after 7 green days with no flakes (earliest 2026-12-17, with the owner's OK); run the phone checks through PocketPilot when the owner says they are free. |
 | 2026-12-11 ≈04:00 Z | docs | Both files checked against `45c1b09` (owner asked via the Dispatcher): stale branch, MCP, 502 and to-do text fixed; #105 and missing shas added; main runs 530/533 recorded. |
+| 2026-12-11 | docs | Notes from the archived Kepler session "Local and remote sync" (last active 2026-12-05 03:24 Z) added: the `.cxx/` ignore commit `a2f610a`, the deleted unmerged audit-log branch (Open questions), and the detached D: checkout. |
 
 What #92 changed. The review behind it was sent ≈2026-12-04 16:25 Z; PR opened 2026-12-04 17:25 Z.
 
@@ -61,7 +62,8 @@ What #92 changed. The review behind it was sent ≈2026-12-04 16:25 Z; PR opened
 - **Latest APK** at `https://github.com/ehoeve786/SecureRemote/releases/download/latest/SecureRemote.apk` is from the newest `main` build.
 - **Version scheme (#94):** `versionName` = `1.0.<GITHUB_RUN_NUMBER>-<first 7 of GITHUB_SHA>`, `versionCode` = `GITHUB_RUN_NUMBER` (always increases, so a new build installs over an old one). Local builds are `1.0.0-dev` / 1.
 - No open PRs or issues.
-- Remote branches: `main` only (checked 2026-12-11).
+- Remote branches: `main` only (checked 2026-12-11). `ccr-8084a41b-x8ln76` (one commit, `93e2f8e` "Add option to log full commands in the MCP audit log", 2026-11-17) was on GitHub on 2026-12-05 and was deleted before 2026-12-11 without being merged; see Open questions.
+- The owner's other checkout, `D:/GitHub/ehoeve786/SecureRemote`, is on a detached HEAD at `a2f610a` (checked 2026-12-11). A branch cleanup left it there because the Kepler worktree holds `main`. It does not follow `main` until someone runs `git switch main` in it (this works only when no other worktree has `main` checked out).
 
 ### MCP contract and connection model
 
@@ -225,6 +227,7 @@ For what the emulator cannot cover: the real Tailscale and router path, real hos
 ### Open questions and decisions waiting on the owner
 
 - **Emulator job as a required check** (owner decision, 2026-12-10 ≈18:10 Z, via the Dispatcher): make `instrumented` a required status check on `main` once it has been green for 7 days with no flakes. The clock started on 2026-12-10 with #107 (runs 544–546, all green on the first try); the failed main runs 530/533 (stale APK, fixed in #104) came before it. The earliest date is **2026-12-17**, if no run between now and then fails or needs a re-run (a flake resets the clock). Then ask the owner to OK the branch-protection change and apply it. Until then it is not required.
+- **Log full commands in the MCP audit log?** Unmerged commit `93e2f8e` (branch `ccr-8084a41b-x8ln76`, now deleted on GitHub) added an off-by-default `McpPrefs.logFullCommands` switch in Settings. With it on, `SecureRemoteApp.redacted` stores `ssh.exec` commands up to 4,000 chars instead of `[redacted N chars]`. `McpAuditLog` still masks `password=`, bearer and key-like strings, but other secrets in a command would be logged. That conflicts with "Do not log raw `command` args" in `AGENTS.md`, so it needs the owner's decision. Nothing is on `main`. As of 2026-12-11 the commit exists only as an unreachable object in the Kepler worktree's repo (`git show 93e2f8e`) and will be lost at the next `git gc`.
 - ~~Item 5: go ahead with the tunnel change?~~ Answered: yes (owner, 2026-12-10 ≈17:00 Z). Merged in #107 (`9e44d34`).
 - ~~Item 3: which proposals?~~ Answered: (2) and (3), not (1). Merged in #106.
 - ~~Docs-only pushes republish the APK~~: answered (owner, ≈00:00 Z). `build.yml` now ignores `**/*.md` and `LICENSE` on push and pull_request (#106; test `WorkflowTest`).

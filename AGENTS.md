@@ -258,6 +258,7 @@ Squash-merge subjects, newest first. Do not treat this as a changelog.
 - **#88** `8b9a216` — Grok may connect (redirect URI + trailing slash). Connected clients are named Claude or Grok from the redirect URI, including across refresh. Older stored tokens stay Claude.
 - **#89** `5b7ec5e` — emulator disk-space fix above.
 - **#87** `bccc909` — `McpServerService` restarts the Ktor server when Android recreates the service with a null action after a kill (`START_STICKY`). Without that, Tailscale's proxy answers agents with 502.
+- `a2f610a` — `.cxx/` (native build output from `core/terminal`) is gitignored. Cherry-picked from the `ignore-cxx` branch and pushed straight to `main`; that branch is deleted.
 - **#86** `9d82f04` — owner can allow MCP to rediscover a host whose IP changed, pinned to the saved host key.
 - **#85** `e3e5806` — `ssh.download`.
 - **#83** — Files tab opens the host that was tapped, not the last tab.
