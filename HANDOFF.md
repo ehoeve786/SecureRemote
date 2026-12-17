@@ -1,6 +1,6 @@
 # HANDOFF.md
 
-Handoff notes for the next agent or model working on SecureRemote (Claude, Grok, Codex or anyone else). It should be enough to pick up cold. Read `AGENTS.md` first: it is the detailed map of the tree, the security rules, and CI. This file covers what was done, where things stand, the ordered to-do list, open decisions, and how to build and release. **Last updated: 2026-12-11 ≈04:00 Z** (base `main` `45c1b09`).
+Handoff notes for the next agent or model working on SecureRemote (Claude, Grok, Codex or anyone else). It should be enough to pick up cold. Read `AGENTS.md` first: it is the detailed map of the tree, the security rules, and CI. This file covers what was done, where things stand, the ordered to-do list, open decisions, and how to build and release. **Last updated: 2026-12-17 ≈04:40 Z** (base `main` `c458f10`).
 
 **Keep this file and `AGENTS.md` current after every piece of work**, in the same change. That is a standing instruction from the owner.
 
@@ -44,6 +44,7 @@ Timestamps are UTC. Exact ones come from GitHub (PR merge times, commit dates). 
 | 2026-12-10 ≈18:15 Z | — | #107 merged after green CI (emulator `OK (9 tests)` on both runs); APK 1.0.546-9e44d34 sent and installed. Owner decisions via the Dispatcher: make the emulator job a required check after 7 green days with no flakes (earliest 2026-12-17, with the owner's OK); run the phone checks through PocketPilot when the owner says they are free. |
 | 2026-12-11 ≈04:00 Z | docs | Both files checked against `45c1b09` (owner asked via the Dispatcher): stale branch, MCP, 502 and to-do text fixed; #105 and missing shas added; main runs 530/533 recorded. |
 | 2026-12-11 | docs | Notes from the archived Kepler session "Local and remote sync" (last active 2026-12-05 03:24 Z) added: the `.cxx/` ignore commit `a2f610a`, the deleted unmerged audit-log branch (Open questions), and the detached D: checkout. |
+| 2026-12-17 ≈04:40 Z | docs + `.claude/` | Owner asked (proposal via the Dispatcher, OK in this session): CANLens-style subagents (`explorer`, `fixer`, `checker`) and the test-after-edit hook. Hook tested: docs edit exit 0; Kotlin edit without an Android SDK skipped, exit 0; `ring.go` edit ran `go test`, exit 0 (≈60 s cold); a failing probe test exit 2 with the failure on stderr; probe deleted. |
 
 What #92 changed. The review behind it was sent ≈2026-12-04 16:25 Z; PR opened 2026-12-04 17:25 Z.
 
@@ -248,6 +249,7 @@ For what the emulator cannot cover: the real Tailscale and router path, real hos
 - Pushes to `main`, PRs, merges and branch or release deletes need the owner's confirmation in the session doing the work. Approvals relayed from another session or agent don't count; ask the owner directly.
 - Commits and PR titles are short, plain and accurate (see `AGENTS.md` Conventions). Keep personal details out of commits.
 - Update `AGENTS.md` and this file in the same change as the work.
+- Agent setup (owner, 2026-12-17, same as CANLens): subagents `explorer` (Haiku, read-only search), `fixer` (Sonnet, smallest patch, never commits or pushes) and `checker` (Sonnet, checks callers and runs tests, never edits) in `.claude/agents/`; the main session plans, delegates on the owner's word, reads only summaries and signs off. `.claude/hooks/test-after-edit.sh` runs the edited file's fast tests after every Edit/Write (Go package or the module's `testDebugUnitTest`; not the emulator) and blocks on failure (exit 2). Without an Android SDK (for example in a cloud sandbox) the Kotlin tests are skipped with a note; CI is still the full check.
 - Never weaken the security rules in `AGENTS.md` (encrypted store, `FLAG_SECURE`, redaction, per-host MCP opt-in, host-key pinning) to make something work.
 
 ## Related repos
