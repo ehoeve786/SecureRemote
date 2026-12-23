@@ -16,4 +16,15 @@ class WorkflowTest {
             assertTrue("$event ignores Markdown", block.contains("paths-ignore") && block.contains("'**/*.md'"))
         }
     }
+
+    @Test fun everyArtifactUploadKeepsItsFilesAtMostThreeDays() {
+        // GitHub's default is 90 days, which filled the account's Actions storage quota.
+        val uploads = workflow.split("uses: actions/upload-artifact@").drop(1).map { it.substringBefore("\n      - ") }
+        assertTrue("the workflow uploads artifacts", uploads.isNotEmpty())
+        for (step in uploads) {
+            val name = Regex("""name: (\S+)""").find(step)?.groupValues?.get(1)
+            val days = Regex("""retention-days: (\d+)""").find(step)?.groupValues?.get(1)?.toInt()
+            assertTrue("$name sets retention-days of 3 or less (was $days)", days != null && days <= 3)
+        }
+    }
 }
