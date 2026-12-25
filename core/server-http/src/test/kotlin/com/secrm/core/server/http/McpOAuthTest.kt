@@ -195,8 +195,6 @@ class McpOAuthTest {
             "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-abc123",
             "https://OAUTH-REDIRECT.GOOGLEUSERCONTENT.COM/r/user_bound_custom-mcp-f07df11e5ce5c79a3112e9a3",
             "https://oauth-redirect.googleusercontent.com/a/user_bound_custom-mcp-f07df11e5ce5c79a3112e9a3",
-            "https://oauth-redirect-sandbox.googleusercontent.com/r/user_bound_custom-mcp-f07df11e5ce5c79a3112e9a3",
-            "https://oauth-redirect-test.googleusercontent.com/a/user_bound_custom-mcp-f07df11e5ce5c79a3112e9a3",
             "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-f07df11e5ce5c79a3112e9a3-phone_tail1_ts_net",
         ).forEach { assertTrue(it, McpOAuth.allowedRedirect(it)) }
         listOf(
@@ -232,6 +230,8 @@ class McpOAuthTest {
             "https://oauth-redirect.googleusercontent.com/r/x-user_bound_custom-mcp-abc123",
             "https://oauth-redirect.googleusercontent.com/r/..%2Fuser_bound_custom-mcp-abc123",
             "https://evil.googleusercontent.com/r/user_bound_custom-mcp-abc123",
+            "https://oauth-redirect-sandbox.googleusercontent.com/r/user_bound_custom-mcp-f07df11e5ce5c79a3112e9a3",
+            "https://oauth-redirect-test.googleusercontent.com/a/user_bound_custom-mcp-f07df11e5ce5c79a3112e9a3",
             "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-abc123?next=https://evil.com",
             "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-abc123#x",
             "https://grok.com/r/user_bound_custom-mcp-abc123",
@@ -250,6 +250,14 @@ class McpOAuthTest {
         assertTrue("an expired code is replaced", second != first)
         assertTrue(pair(oauth, second) != null)
         assertTrue("a used code is replaced", oauth.currentOrNewPairingCode() != second)
+    }
+
+    @Test fun geminiSandboxAndTestRelaysRegisterButNeverGetACode() {
+        val test = "https://oauth-redirect-test.googleusercontent.com/r/user_bound_custom-mcp-f07df11e5ce5c79a3112e9a3"
+        assertTrue(McpOAuth.registrable(test))
+        assertFalse(McpOAuth.allowedRedirect(test))
+        assertEquals(McpOAuth.OTHER_CLIENT, McpOAuth.clientName(test))
+        assertFalse(McpOAuth.registrable("https://oauth-redirect-test.googleusercontent.com/r/other"))
     }
 
     @Test fun clientNameComesFromTheRedirectHost() {

@@ -257,6 +257,12 @@ class McpServerIntegrationTest {
         registerPairAndCall(six.first(), "Gemini", registered = six)
     }
 
+    @Test fun registerRefusesAListWithNoCallbackThatCanGetACode() {
+        val r = send(remotePort, "POST", "/register", remoteHost,
+            body = """{"redirect_uris":["https://oauth-redirect-test.googleusercontent.com/r/user_bound_custom-mcp-f07df11e5ce5c79a3112e9a3"]}""")
+        assertEquals(400, r.status)
+    }
+
     @Test fun grokCanRegisterAndPair() = registerPairAndCall("https://grok.com/connectors-oauth-exchange-code/", "Grok")
 
     @Test fun geminiCanRegisterAndPair() =
