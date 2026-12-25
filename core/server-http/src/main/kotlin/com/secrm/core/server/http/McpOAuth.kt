@@ -178,7 +178,7 @@ class McpOAuth(
         const val CLAUDE = "Claude"
         const val GROK = "Grok"
         const val GEMINI = "Gemini"
-        /** Shown for a client whose redirect host is not one of [CALLBACKS]' known apps. */
+        /** Shown for a client whose redirect is neither in [CALLBACKS] nor Gemini's callback. */
         const val OTHER_CLIENT = "MCP client"
 
         private const val CLAUDE_CALLBACK_PATH = "/api/mcp/auth_callback"

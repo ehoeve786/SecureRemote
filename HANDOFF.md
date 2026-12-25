@@ -45,6 +45,8 @@ Timestamps are UTC. Exact ones come from GitHub (PR merge times, commit dates). 
 | 2026-12-11 ≈04:00 Z | docs | Both files checked against `45c1b09` (owner asked via the Dispatcher): stale branch, MCP, 502 and to-do text fixed; #105 and missing shas added; main runs 530/533 recorded. |
 | 2026-12-11 | docs | Notes from the archived Kepler session "Local and remote sync" (last active 2026-12-05 03:24 Z) added: the `.cxx/` ignore commit `a2f610a`, the deleted unmerged audit-log branch (Open questions), and the detached D: checkout. |
 | 2026-12-17 ≈04:40 Z | docs + `.claude/` | Owner asked (proposal via the Dispatcher, OK in this session): CANLens-style subagents (`explorer`, `fixer`, `checker`) and the test-after-edit hook. Hook tested: docs edit exit 0; Kotlin edit without an Android SDK skipped, exit 0; `ring.go` edit ran `go test`, exit 0 (≈60 s cold); a failing probe test exit 2 with the failure on stderr; probe deleted. |
+| 2026-12-25 22:14 Z | #108 `bbe21f6` (merged by the owner) | Gemini may connect through OAuth (callback `https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-<id>`). Reviewed after merge: the callback check is strict and the pairing code is still required; the 58 server tests pass. The format comes from community write-ups, not Google docs. |
+| 2026-12-25 ≈22:40 Z | branch `claude/gemini-docs-ui` | Owner asked: Settings (Funnel toggle and warning, MCP blurb, connector-URL label, connect steps) and the docs name Gemini next to Claude and Grok. |
 
 What #92 changed. The review behind it was sent ≈2026-12-04 16:25 Z; PR opened 2026-12-04 17:25 Z.
 
@@ -208,6 +210,8 @@ Done: #94 version scheme (merged 2026-12-07 14:48 Z); installed build confirmed 
     - #106: the file sheet and selection bar read "Save to phone"; picking nothing (or the Download root) shows the subfolder hint; a phone transfer that stalls resumes; with Funnel on and the server stopped, a connector call gets 503 and the phone shows the "tap to start" notice, and after the tap the next call works (to-do 3).
     - #107: the tunnel-on-demand check in to-do 5.
     - Check 5 in to-do 6 (jobs share a session) still pending.
+
+12. **Gemini connector on the phone** (#108; owner action, needs a Gemini account). In Gemini → Settings → Connectors → Custom, add `https://<tailnet-name>/mcp` with Funnel on. *Done when:* Gemini reaches the pairing page ("Connect Gemini to SecureRemote"), the code from Pair AI client is accepted, Settings lists Gemini as connected, and an `ssh.list_connections` call works and shows `client: Gemini` in the audit. If Gemini asks for a Client ID/Secret, note what it needed (the server ignores both). If the callback it shows does not match the accepted format, record it and adjust `McpOAuth.isGeminiCallback`.
 
 ### On-device tests (PocketPilot)
 
