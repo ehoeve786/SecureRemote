@@ -67,6 +67,10 @@
             encrypted store is unavailable before unlock. Disabled until the owner turns on start-on-boot.
             QUICKBOOT_POWERON is the Samsung/HTC fast-boot broadcast; BOOT_COMPLETED still follows on a normal boot.
         -->
+        <!-- "Copy code" on the pairing notice; reached only through this app's PendingIntent. -->
+        <receiver
+            android:name=".service.PairingNotice$CopyCodeReceiver"
+            android:exported="false" />
         <receiver
             android:name=".service.BootReceiver"
             android:exported="true"
