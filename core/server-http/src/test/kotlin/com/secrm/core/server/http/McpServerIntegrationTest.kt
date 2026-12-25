@@ -250,6 +250,17 @@ class McpServerIntegrationTest {
         assertEquals("a refused redirect tells nobody", listOf("Gemini"), told)
     }
 
+    @Test fun geminiRegistersItsSixCallbacksAtOnce() {
+        // As the Gemini app sends it: live, sandbox and test relay hosts, each with /r/ and /a/.
+        val six = listOf("oauth-redirect", "oauth-redirect-sandbox", "oauth-redirect-test").flatMap { host ->
+            listOf("r", "a").map { "https://$host.googleusercontent.com/$it/user_bound_custom-mcp-f07df11e5ce5c79a3112e9a3" }
+        }
+        val reg = send(remotePort, "POST", "/register", remoteHost,
+            body = """{"client_name":"Gemini","redirect_uris":[${six.joinToString(",") { "\"$it\"" }}]}""")
+        assertEquals(reg.body, 201, reg.status)
+        assertTrue(reg.body, reg.json["client_id"]!!.jsonPrimitive.content.startsWith("gemini-"))
+    }
+
     @Test fun grokCanRegisterAndPair() = registerPairAndCall("https://grok.com/connectors-oauth-exchange-code/", "Grok")
 
     @Test fun geminiCanRegisterAndPair() =

@@ -190,18 +190,24 @@ class McpOAuth(
 
         /**
          * The https callbacks that may receive a code: host to (app, whole-path match). No query or fragment.
-         * Grok (web) may add a trailing slash; Gemini's path ends in a per-user connector id.
+         * Grok (web) may add a trailing slash. Gemini registers its live, sandbox and test relay hosts, each with /r/ and
+         * /a/, all at once; Google's relay passes a code on to the project its path names, so only Gemini custom-app ids
+         * are allowed (rule from PocketPilot #287).
          */
+        private val GEMINI_CALLBACK = GEMINI to Regex("/[ra]/user_bound_custom-mcp-[A-Za-z0-9_-]{1,128}")
+
         private val CALLBACKS: Map<String, Pair<String, Regex>> = mapOf(
             "claude.ai" to (CLAUDE to Regex("/api/mcp/auth_callback")),
             "claude.com" to (CLAUDE to Regex("/api/mcp/auth_callback")),
             "grok.com" to (GROK to Regex("/connectors-oauth-exchange-code/?")),
-            "oauth-redirect.googleusercontent.com" to (GEMINI to Regex("/r/user_bound_custom-mcp-(?!.*\\.\\.)[A-Za-z0-9._-]+")),
+            "oauth-redirect.googleusercontent.com" to GEMINI_CALLBACK,
+            "oauth-redirect-sandbox.googleusercontent.com" to GEMINI_CALLBACK,
+            "oauth-redirect-test.googleusercontent.com" to GEMINI_CALLBACK,
         )
 
         private fun callback(uri: String?) = runCatching { URI(uri) }.getOrNull()?.takeIf {
             it.scheme == "https" && it.rawUserInfo == null && it.port == -1 && it.rawQuery == null && it.rawFragment == null
-        }?.let { u -> CALLBACKS[u.host?.lowercase()]?.takeIf { (_, path) -> u.path?.let(path::matches) == true }?.first }
+        }?.let { u -> CALLBACKS[u.host?.lowercase()]?.takeIf { (_, path) -> u.rawPath?.let(path::matches) == true }?.first }
 
         /** Only the callbacks in [CALLBACKS]. */
         fun allowedRedirect(uri: String?) = callback(uri) != null
