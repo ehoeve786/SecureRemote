@@ -239,6 +239,9 @@ Removing either step will fail the instrumented job again on stock runners. The 
 
 Squash-merge subjects, newest first. Do not treat this as a changelog.
 
+- **#111** `cb3ff77` — Gemini's six callbacks are accepted at registration (live, sandbox and test relays, `/r/` and `/a/`); only the live relay gets codes. Gemini connector confirmed working on the phone (1.0.560).
+- **#110** `1472b8d` — pairing notice: opening the pairing page posts a phone notice with Copy code (the code is copied, never shown).
+- **#109** `1f06774` — Settings and docs name Gemini ("AI app" in labels); `McpOAuth.CALLBACKS` maps host to (app, path regex); #108 simplified.
 - **#108** `bbe21f6` — Gemini may connect as an OAuth custom connector (its `oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-<id>` callback).
 - **#107** `9e44d34` — connects bring a tunnel up without turning it on (HANDOFF to-do 5); Settings offers Connect for a tunnel up only for a connection; Funnel only while the owner has Tailscale on.
 - `6bf8ad4` — review-before-push rule recorded (Conventions).
