@@ -185,46 +185,50 @@ class McpOAuthTest {
         assertEquals("", store[0])
     }
 
-    @Test fun onlyClaudeGrokAndGeminiRedirectsAreAllowed() {
-        assertTrue(McpOAuth.allowedRedirect("https://claude.ai/api/mcp/auth_callback"))
-        assertTrue(McpOAuth.allowedRedirect("https://claude.com/api/mcp/auth_callback"))
-        assertTrue(McpOAuth.allowedRedirect("https://grok.com/connectors-oauth-exchange-code/"))
-        assertTrue(McpOAuth.allowedRedirect("https://grok.com/connectors-oauth-exchange-code"))
-        assertTrue(McpOAuth.allowedRedirect("https://GROK.com/connectors-oauth-exchange-code/"))
-        assertFalse(McpOAuth.allowedRedirect("http://grok.com/connectors-oauth-exchange-code/"))
-        assertFalse(McpOAuth.allowedRedirect("https://grok.com.evil.com/connectors-oauth-exchange-code/"))
-        assertFalse(McpOAuth.allowedRedirect("https://evilgrok.com/connectors-oauth-exchange-code/"))
-        assertFalse(McpOAuth.allowedRedirect("https://x.grok.com/connectors-oauth-exchange-code/"))
-        assertFalse(McpOAuth.allowedRedirect("https://grok.com/connectors-oauth-exchange-code/evil"))
-        assertFalse(McpOAuth.allowedRedirect("https://grok.com/connectors-oauth-exchange-code//"))
-        assertFalse(McpOAuth.allowedRedirect("https://grok.com/api/mcp/auth_callback"))
-        assertFalse(McpOAuth.allowedRedirect("https://claude.ai/connectors-oauth-exchange-code/"))
-        assertFalse(McpOAuth.allowedRedirect("https://grok.com/connectors-oauth-exchange-code/?next=https://evil.com"))
-        assertFalse(McpOAuth.allowedRedirect("https://grok.com/connectors-oauth-exchange-code/#x"))
-        assertFalse(McpOAuth.allowedRedirect("https://evil.com@grok.com/connectors-oauth-exchange-code/"))
-        assertFalse(McpOAuth.allowedRedirect("https://grok.com:8443/connectors-oauth-exchange-code/"))
-        assertFalse(McpOAuth.allowedRedirect("https://grok.com/connectors-oauth-exchange-code/../api"))
-        assertFalse(McpOAuth.allowedRedirect("https://claude.ai/api/mcp/auth_callback/"))
-        assertFalse(McpOAuth.allowedRedirect("http://claude.ai/callback"))
-        assertFalse(McpOAuth.allowedRedirect("https://claude.ai.evil.com/callback"))
-        assertFalse(McpOAuth.allowedRedirect("https://evil.com/?https://claude.ai"))
+    @Test fun onlyKnownAppRedirectsAreAllowed() {
+        listOf(
+            "https://claude.ai/api/mcp/auth_callback",
+            "https://claude.com/api/mcp/auth_callback",
+            "https://grok.com/connectors-oauth-exchange-code/",
+            "https://grok.com/connectors-oauth-exchange-code",
+            "https://GROK.com/connectors-oauth-exchange-code/",
+            "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-abc123",
+            "https://OAUTH-REDIRECT.GOOGLEUSERCONTENT.COM/r/user_bound_custom-mcp-my_connector.v1",
+        ).forEach { assertTrue(it, McpOAuth.allowedRedirect(it)) }
+        listOf(
+            "http://grok.com/connectors-oauth-exchange-code/",
+            "https://grok.com.evil.com/connectors-oauth-exchange-code/",
+            "https://evilgrok.com/connectors-oauth-exchange-code/",
+            "https://x.grok.com/connectors-oauth-exchange-code/",
+            "https://grok.com/connectors-oauth-exchange-code/evil",
+            "https://grok.com/connectors-oauth-exchange-code//",
+            "https://grok.com/api/mcp/auth_callback",
+            "https://claude.ai/connectors-oauth-exchange-code/",
+            "https://grok.com/connectors-oauth-exchange-code/?next=https://evil.com",
+            "https://grok.com/connectors-oauth-exchange-code/#x",
+            "https://evil.com@grok.com/connectors-oauth-exchange-code/",
+            "https://grok.com:8443/connectors-oauth-exchange-code/",
+            "https://grok.com/connectors-oauth-exchange-code/../api",
+            "https://claude.ai/api/mcp/auth_callback/",
+            "http://claude.ai/callback",
+            "https://claude.ai.evil.com/callback",
+            "https://evil.com/?https://claude.ai",
+            "http://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-abc123",
+            "https://oauth-redirect.googleusercontent.com.evil.com/r/user_bound_custom-mcp-abc123",
+            "https://x.oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-abc123",
+            "https://evil.com@oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-abc123",
+            "https://oauth-redirect.googleusercontent.com:8443/r/user_bound_custom-mcp-abc123",
+            "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-",
+            "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-abc/extra",
+            "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-abc..def",
+            "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-abc%20def",
+            "https://oauth-redirect.googleusercontent.com/r/other-abc123",
+            "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-abc123?next=https://evil.com",
+            "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-abc123#x",
+            "https://grok.com/r/user_bound_custom-mcp-abc123",
+            "not a uri",
+        ).forEach { assertFalse(it, McpOAuth.allowedRedirect(it)) }
         assertFalse(McpOAuth.allowedRedirect(null))
-        assertTrue(McpOAuth.allowedRedirect("https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-abc123"))
-        assertTrue(McpOAuth.allowedRedirect("https://OAUTH-REDIRECT.GOOGLEUSERCONTENT.COM/r/user_bound_custom-mcp-my_connector.v1"))
-        assertFalse(McpOAuth.allowedRedirect("http://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-abc123"))
-        assertFalse(McpOAuth.allowedRedirect("https://oauth-redirect.googleusercontent.com.evil.com/r/user_bound_custom-mcp-abc123"))
-        assertFalse(McpOAuth.allowedRedirect("https://x.oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-abc123"))
-        assertFalse(McpOAuth.allowedRedirect("https://evil.com@oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-abc123"))
-        assertFalse(McpOAuth.allowedRedirect("https://oauth-redirect.googleusercontent.com:8443/r/user_bound_custom-mcp-abc123"))
-        assertFalse(McpOAuth.allowedRedirect("https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-"))
-        assertFalse(McpOAuth.allowedRedirect("https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-abc/extra"))
-        assertFalse(McpOAuth.allowedRedirect("https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-abc..def"))
-        assertFalse(McpOAuth.allowedRedirect("https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-abc%20def"))
-        assertFalse(McpOAuth.allowedRedirect("https://oauth-redirect.googleusercontent.com/r/other-abc123"))
-        assertFalse(McpOAuth.allowedRedirect("https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-abc123?next=https://evil.com"))
-        assertFalse(McpOAuth.allowedRedirect("https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-abc123#x"))
-        assertFalse(McpOAuth.allowedRedirect("https://grok.com/r/user_bound_custom-mcp-abc123"))
-        assertFalse(McpOAuth.allowedRedirect("not a uri"))
     }
 
     @Test fun clientNameComesFromTheRedirectHost() {

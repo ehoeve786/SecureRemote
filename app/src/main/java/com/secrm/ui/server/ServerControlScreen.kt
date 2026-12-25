@@ -147,7 +147,7 @@ private fun TailscaleSection(app: SecureRemoteApp) {
                 uri.openUri(authUrl)
             }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Public (Funnel) for Claude, Grok and Gemini", style = MaterialTheme.typography.bodyMedium,
+            Text("Public (Funnel) for AI apps", style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
             // Turning Funnel on makes the MCP server reachable from the internet, so it is confirmed first.
             // Turning it off only narrows access, so it applies at once.
@@ -159,9 +159,9 @@ private fun TailscaleSection(app: SecureRemoteApp) {
             onDismissRequest = { confirmPublic = false },
             title = { Text("Make the MCP server public?") },
             text = {
-                Text("Anyone on the internet who has the MCP bearer token, or a valid Claude, Grok or Gemini connection, " +
+                Text("Anyone on the internet who has the MCP bearer token, or a paired AI app, " +
                     "can run commands on your enabled SSH connections. The pairing page is also public. " +
-                    "Only turn this on if you need claude.ai, Grok or Gemini to reach this phone.")
+                    "Only turn this on if an AI app needs to reach this phone.")
             },
             confirmButton = {
                 TextButton(onClick = {
@@ -348,15 +348,15 @@ private fun McpSection(app: SecureRemoteApp, onOpenAudit: () -> Unit) {
 
             AgentTokensSection(app)
 
-            // claude.ai / Grok / Gemini connector (OAuth via pairing code)
+            // AI app connector (OAuth via pairing code)
             val ts by app.tailscale.state.collectAsState()
             (ts as? com.secrm.core.tunnel.Tunnel.State.Up)?.takeIf { app.tailscale.public }?.let {
                 Spacer(Modifier.height(Space.md))
-                Text("Connector URL (Claude, Grok, Gemini)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Connector URL", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("https://${it.name}/mcp", style = MaterialTheme.mono, color = MaterialTheme.colorScheme.onSurface)
             }
             var pairing by remember { mutableStateOf<String?>(null) }
-            // Which apps hold a live connection, named from the redirect URI each one paired with ("Claude", "Grok", "Gemini").
+            // Which apps hold a live connection, named from the redirect URI each one paired with.
             var connected by remember { mutableStateOf(app.oauth.connectedClients()) }
             // Only while the app is on screen: left open in the background, this would poll for nobody.
             val owner = LocalLifecycleOwner.current

@@ -8,11 +8,11 @@ import java.security.SecureRandom
 import java.util.Base64
 
 /**
- * Minimal OAuth 2.1 server so claude.ai, Grok, and Gemini can add the MCP endpoint as a custom connector (they
+ * Minimal OAuth 2.1 server so the AI apps in [CALLBACKS] can add the MCP endpoint as a custom connector (they
  * cannot send a static bearer token). Dynamic client registration, authorization code with PKCE (S256
  * only) and rotating refresh tokens, after PocketPilot's AuthorizationServer. Approval is the
- * pairing code the app shows: only someone holding the phone can connect. Only Claude's, Grok's, and Gemini's
- * redirect URIs are accepted, and every token remembers which of them it was issued to (see
+ * pairing code the app shows: only someone holding the phone can connect. Only redirect URIs in [CALLBACKS]
+ * are accepted, and every token remembers which app it was issued to (see
  * [clientName]). Tokens are kept as SHA-256 hashes through [load]/[save].
  *
  * Every token belongs to a family. Replaying a rotated refresh token revokes its whole family,
@@ -68,7 +68,7 @@ class McpOAuth(
     @Synchronized
     fun isValid(token: String) = clientOf(token) != null
 
-    /** The display name of the client a live access token was issued to ("Claude", "Grok", "Gemini"), or null if it is not valid. */
+    /** The display name of the app a live access token was issued to (see [CALLBACKS]), or null if it is not valid. */
     @Synchronized
     fun clientOf(token: String): String? = clientOfHash(sha(token))
 
@@ -178,46 +178,28 @@ class McpOAuth(
         const val CLAUDE = "Claude"
         const val GROK = "Grok"
         const val GEMINI = "Gemini"
-        /** Shown for a client whose redirect is neither in [CALLBACKS] nor Gemini's callback. */
+        /** Shown for a client whose redirect is not in [CALLBACKS]. */
         const val OTHER_CLIENT = "MCP client"
 
-        private const val CLAUDE_CALLBACK_PATH = "/api/mcp/auth_callback"
-        private const val GROK_CALLBACK_PATH = "/connectors-oauth-exchange-code"
-        private const val GEMINI_CALLBACK_HOST = "oauth-redirect.googleusercontent.com"
-        private const val GEMINI_CALLBACK_PREFIX = "/r/user_bound_custom-mcp-"
-        private val GEMINI_CALLBACK_SUFFIX = Regex("[A-Za-z0-9._-]+")
-
         /**
-         * The https callbacks that may receive a code, by host, with the client each one belongs to. Host and path
-         * must match exactly; no query or fragment. Grok (web) sends its callback with a trailing slash
-         * (https://grok.com/connectors-oauth-exchange-code/), so both forms are listed.
+         * The https callbacks that may receive a code: host to (app, whole-path match). No query or fragment.
+         * Grok (web) may add a trailing slash; Gemini's path ends in a per-user connector id.
          */
-        private val CALLBACKS: Map<String, Pair<String, Set<String>>> = mapOf(
-            "claude.ai" to (CLAUDE to setOf(CLAUDE_CALLBACK_PATH)),
-            "claude.com" to (CLAUDE to setOf(CLAUDE_CALLBACK_PATH)),
-            "grok.com" to (GROK to setOf(GROK_CALLBACK_PATH, "$GROK_CALLBACK_PATH/")),
+        private val CALLBACKS: Map<String, Pair<String, Regex>> = mapOf(
+            "claude.ai" to (CLAUDE to Regex("/api/mcp/auth_callback")),
+            "claude.com" to (CLAUDE to Regex("/api/mcp/auth_callback")),
+            "grok.com" to (GROK to Regex("/connectors-oauth-exchange-code/?")),
+            "oauth-redirect.googleusercontent.com" to (GEMINI to Regex("/r/user_bound_custom-mcp-(?!.*\\.\\.)[A-Za-z0-9._-]+")),
         )
-
-        private fun isGeminiCallback(host: String?, path: String?): Boolean {
-            if (host != GEMINI_CALLBACK_HOST || path == null || !path.startsWith(GEMINI_CALLBACK_PREFIX)) return false
-            val suffix = path.removePrefix(GEMINI_CALLBACK_PREFIX)
-            return suffix.isNotEmpty() && ".." !in suffix && GEMINI_CALLBACK_SUFFIX.matches(suffix)
-        }
 
         private fun callback(uri: String?) = runCatching { URI(uri) }.getOrNull()?.takeIf {
             it.scheme == "https" && it.rawUserInfo == null && it.port == -1 && it.rawQuery == null && it.rawFragment == null
-        }?.let { u ->
-            val host = u.host?.lowercase()
-            when {
-                isGeminiCallback(host, u.path) -> GEMINI
-                else -> CALLBACKS[host]?.takeIf { (_, paths) -> u.path in paths }?.first
-            }
-        }
+        }?.let { u -> CALLBACKS[u.host?.lowercase()]?.takeIf { (_, path) -> u.path?.let(path::matches) == true }?.first }
 
-        /** Claude's, Grok's, and Gemini's OAuth callbacks only. */
+        /** Only the callbacks in [CALLBACKS]. */
         fun allowedRedirect(uri: String?) = callback(uri) != null
 
-        /** The display name of the app behind a redirect URI: "Claude", "Grok", "Gemini", or [OTHER_CLIENT]. */
+        /** The display name of the app behind a redirect URI, or [OTHER_CLIENT]. */
         fun clientName(redirect: String?) = callback(redirect) ?: OTHER_CLIENT
     }
 }

@@ -75,7 +75,7 @@ internal class RateLimit(
     }
 }
 
-/** OAuth discovery, registration, authorization (by pairing code) and token endpoints for claude.ai, Grok, and Gemini. */
+/** OAuth discovery, registration, authorization (by pairing code) and token endpoints for AI connector apps. */
 internal fun Route.oauthRoutes(oauth: McpOAuth, mcpPath: String) {
     // Shared across callers, so a flood can briefly delay a refresh but cannot exhaust memory or CPU.
     val registerLimit = RateLimit(max = 20)

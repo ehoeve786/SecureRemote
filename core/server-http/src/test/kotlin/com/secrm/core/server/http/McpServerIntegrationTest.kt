@@ -237,35 +237,40 @@ class McpServerIntegrationTest {
         assertEquals(null, r.headers["location"])
     }
 
-    @Test fun grokCanRegisterAndPair() {
-        val grokRedirect = "https://grok.com/connectors-oauth-exchange-code/"
+    @Test fun grokCanRegisterAndPair() = registerPairAndCall("https://grok.com/connectors-oauth-exchange-code/", "Grok")
+
+    @Test fun geminiCanRegisterAndPair() =
+        registerPairAndCall("https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-test-id", "Gemini")
+
+    /** Registers [redirect], pairs it with a code and calls MCP with the token, as the app named [name] would. */
+    private fun registerPairAndCall(redirect: String, name: String) {
         val reg = send(remotePort, "POST", "/register", remoteHost,
-            body = """{"client_name":"Grok","redirect_uris":["$grokRedirect"]}""")
+            body = """{"client_name":"$name","redirect_uris":["$redirect"]}""")
         assertEquals(201, reg.status)
-        assertTrue(reg.body, reg.json["client_id"]!!.jsonPrimitive.content.startsWith("grok-"))
+        assertTrue(reg.body, reg.json["client_id"]!!.jsonPrimitive.content.startsWith(name.lowercase() + "-"))
 
         val verifier = "a-verifier-long-enough-for-pkce-0123456789abc"
         val challenge = Base64.getUrlEncoder().withoutPadding()
             .encodeToString(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray()))
-        val q = "response_type=code&redirect_uri=${java.net.URLEncoder.encode(grokRedirect, "UTF-8")}" +
-            "&code_challenge=$challenge&code_challenge_method=S256&state=g"
+        val q = "response_type=code&redirect_uri=${java.net.URLEncoder.encode(redirect, "UTF-8")}" +
+            "&code_challenge=$challenge&code_challenge_method=S256&state=s"
         val consent = send(remotePort, "GET", "/authorize?$q", remoteHost)
         assertEquals(200, consent.status)
-        assertTrue(consent.body, consent.body.contains("Connect Grok to SecureRemote"))
+        assertTrue(consent.body, consent.body.contains("Connect $name to SecureRemote"))
 
         val approve = send(remotePort, "POST", "/authorize", remoteHost,
             headers = mapOf("Content-Type" to "application/x-www-form-urlencoded"),
-            body = form("redirect_uri" to grokRedirect, "state" to "g", "code_challenge" to challenge, "pairing" to oauth.newPairingCode()))
+            body = form("redirect_uri" to redirect, "state" to "s", "code_challenge" to challenge, "pairing" to oauth.newPairingCode()))
         assertEquals(302, approve.status)
         val location = requireNotNull(approve.headers["location"])
-        assertTrue(location, location.startsWith("$grokRedirect?code="))
+        assertTrue(location, location.startsWith("$redirect?code="))
         val code = location.substringAfter("code=").substringBefore('&')
         val token = send(remotePort, "POST", "/token", remoteHost,
             headers = mapOf("Content-Type" to "application/x-www-form-urlencoded"),
-            body = form("grant_type" to "authorization_code", "code" to code, "code_verifier" to verifier, "redirect_uri" to grokRedirect))
+            body = form("grant_type" to "authorization_code", "code" to code, "code_verifier" to verifier, "redirect_uri" to redirect))
         assertEquals(200, token.status)
         val access = token.json["access_token"]!!.jsonPrimitive.content
-        assertEquals("Grok", oauth.clientOf(access))
+        assertEquals(name, oauth.clientOf(access))
         val listed = mcp(remotePort, remoteHost, access, """{"jsonrpc":"2.0","id":1,"method":"tools/list"}""")
         assertTrue(listed.body, listed.body.contains("\"echo\""))
     }
@@ -275,39 +280,6 @@ class McpServerIntegrationTest {
             body = """{"redirect_uris":["https://grok.com.evil.com/connectors-oauth-exchange-code/"]}""")
         assertEquals(400, r.status)
         assertTrue(r.body.contains("invalid_redirect_uri"))
-    }
-
-    @Test fun geminiCanRegisterAndPair() {
-        val geminiRedirect = "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-test-id"
-        val reg = send(remotePort, "POST", "/register", remoteHost,
-            body = """{"client_name":"Gemini","redirect_uris":["$geminiRedirect"]}""")
-        assertEquals(201, reg.status)
-        assertTrue(reg.body, reg.json["client_id"]!!.jsonPrimitive.content.startsWith("gemini-"))
-
-        val verifier = "a-verifier-long-enough-for-pkce-0123456789abc"
-        val challenge = Base64.getUrlEncoder().withoutPadding()
-            .encodeToString(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray()))
-        val q = "response_type=code&redirect_uri=${java.net.URLEncoder.encode(geminiRedirect, "UTF-8")}" +
-            "&code_challenge=$challenge&code_challenge_method=S256&state=gm"
-        val consent = send(remotePort, "GET", "/authorize?$q", remoteHost)
-        assertEquals(200, consent.status)
-        assertTrue(consent.body, consent.body.contains("Connect Gemini to SecureRemote"))
-
-        val approve = send(remotePort, "POST", "/authorize", remoteHost,
-            headers = mapOf("Content-Type" to "application/x-www-form-urlencoded"),
-            body = form("redirect_uri" to geminiRedirect, "state" to "gm", "code_challenge" to challenge, "pairing" to oauth.newPairingCode()))
-        assertEquals(302, approve.status)
-        val location = requireNotNull(approve.headers["location"])
-        assertTrue(location, location.startsWith("$geminiRedirect?code="))
-        val code = location.substringAfter("code=").substringBefore('&')
-        val token = send(remotePort, "POST", "/token", remoteHost,
-            headers = mapOf("Content-Type" to "application/x-www-form-urlencoded"),
-            body = form("grant_type" to "authorization_code", "code" to code, "code_verifier" to verifier, "redirect_uri" to geminiRedirect))
-        assertEquals(200, token.status)
-        val access = token.json["access_token"]!!.jsonPrimitive.content
-        assertEquals("Gemini", oauth.clientOf(access))
-        val listed = mcp(remotePort, remoteHost, access, """{"jsonrpc":"2.0","id":1,"method":"tools/list"}""")
-        assertTrue(listed.body, listed.body.contains("\"echo\""))
     }
 
     @Test fun registerRejectsGeminiLookAlike() {

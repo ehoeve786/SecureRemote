@@ -136,11 +136,11 @@ Both flags default off. The owner turns them on per host in the host edit sheet.
 
 `initialize` echoes the client's `protocolVersion` when it is in `McpProtocol.SUPPORTED_VERSIONS` (2025-06-18, 2025-03-26, 2024-11-05), else answers 2024-11-05; the POST-only JSON transport is valid for all three. Missing or wrong bearer is **401**, with `WWW-Authenticate` pointing at `/.well-known/oauth-protected-resource` (RFC 9728). Wrong host or origin is **403**. `GET /mcp` and `DELETE /mcp` are 405. Body cap is 1 MB. The scheme match is case-insensitive (`Bearer` / `bearer`).
 
-OAuth (`McpOAuth`, routes in `OAuthRoutes.kt`) exists because claude.ai, Grok and Gemini cannot send a static bearer. It is authorization-code + PKCE S256, dynamic registration, rotating refresh tokens. Approval is an 8-character pairing code the phone shows (10 minutes, single use). Only these redirect URIs are accepted:
+OAuth (`McpOAuth`, routes in `OAuthRoutes.kt`) exists because claude.ai, Grok and Gemini cannot send a static bearer. It is authorization-code + PKCE S256, dynamic registration, rotating refresh tokens. Approval is an 8-character pairing code the phone shows (10 minutes, single use). Only these redirect URIs are accepted (`McpOAuth.CALLBACKS`, host to app and whole-path regex):
 
 - `https://claude.ai/api/mcp/auth_callback` and `https://claude.com/api/mcp/auth_callback` → client name **Claude**
 - `https://grok.com/connectors-oauth-exchange-code` and the same path with a trailing slash → client name **Grok**
-- `https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-<id>` (host case-insensitive; `<id>` is `[A-Za-z0-9._-]+` without `..`, no further path) → client name **Gemini** (#108, `McpOAuth.isGeminiCallback`). The consumer Gemini app's format, from community write-ups rather than Google docs; Gemini Enterprise's fixed `vertexaisearch.cloud.google.com/oauth-redirect` is not accepted. The server does not check `client_id` or a client secret, so a Client ID/Secret typed into Gemini is not what authorizes it; the pairing code is.
+- `https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-<id>` (`<id>` `[A-Za-z0-9._-]+`, no `..`) → client name **Gemini** (#108). The format comes from community write-ups; Gemini Enterprise's `vertexaisearch…` callback is rejected. `client_id` and any secret are ignored; the pairing code authorizes.
 
 Look-alike hosts are rejected. Each token stores that client name. Lines saved before the client field are treated as Claude. Replaying a rotated refresh token revokes its family (30 s grace for a lost response). Access tokens last 1 hour; refresh tokens 30 days. Hashes only are persisted under `mcp.oauth`.
 
@@ -238,7 +238,7 @@ Removing either step will fail the instrumented job again on stock runners. The 
 
 Squash-merge subjects, newest first. Do not treat this as a changelog.
 
-- **#108** `bbe21f6` — Gemini may connect as an OAuth custom connector (its `oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-<id>` callback); Settings and docs name Gemini in a follow-up.
+- **#108** `bbe21f6` — Gemini may connect as an OAuth custom connector (its `oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-<id>` callback).
 - **#107** `9e44d34` — connects bring a tunnel up without turning it on (HANDOFF to-do 5); Settings offers Connect for a tunnel up only for a connection; Funnel only while the owner has Tailscale on.
 - `6bf8ad4` — review-before-push rule recorded (Conventions).
 - `fcd85ce` — README rewritten to match the tree (to-do 4).
