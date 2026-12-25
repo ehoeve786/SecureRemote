@@ -82,6 +82,7 @@ internal fun Route.oauthRoutes(oauth: McpOAuth, mcpPath: String) {
     // Per client_id, so one client's burst cannot slow the others' refreshes.
     val tokenLimit = ClientRateLimits(max = 60)
     val pairingLimit = RateLimit(max = 10) // the only bound on guessing a pairing code (see McpOAuth.newPairingCode)
+    val noticeLimit = RateLimit(max = 1, windowMs = 20_000) // loading the public page cannot flood the phone
     get("/.well-known/oauth-protected-resource/{rest...}") {
         call.json {
             put("resource", call.base() + mcpPath)
@@ -126,7 +127,8 @@ internal fun Route.oauthRoutes(oauth: McpOAuth, mcpPath: String) {
         if (p["response_type"] != "code" || p["code_challenge_method"] != "S256" || p["code_challenge"].isNullOrEmpty()) {
             return@get call.respondRedirect(p["redirect_uri"] + "?error=invalid_request&state=" + enc(p["state"].orEmpty()))
         }
-        oauth.pairingRequested(p["redirect_uri"]!!)
+        val redirect = p["redirect_uri"]!!
+        if (noticeLimit.allow()) oauth.onPairingRequested?.invoke(McpOAuth.clientName(redirect), redirect)
         call.respondText(pairingPage(p["redirect_uri"], p["state"], p["code_challenge"], error = false), ContentType.Text.Html)
     }
     post("/authorize") {

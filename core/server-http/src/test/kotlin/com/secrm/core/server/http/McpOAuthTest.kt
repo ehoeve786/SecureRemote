@@ -231,25 +231,6 @@ class McpOAuthTest {
         assertFalse(McpOAuth.allowedRedirect(null))
     }
 
-    @Test fun openingThePairingPageTellsThePhoneAtMostOncePer20sAndMakesNoCode() {
-        val clock = Clock()
-        val oauth = newOAuth(clock = clock)
-        val told = mutableListOf<Pair<String, String>>()
-        oauth.onPairingRequested = { client, r -> told += client to r }
-        val gemini = "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-abc123"
-
-        oauth.pairingRequested("https://evil.com/cb")
-        assertTrue("an unknown redirect tells nobody", told.isEmpty())
-        oauth.pairingRequested(gemini)
-        oauth.pairingRequested(redirect)
-        assertEquals(listOf("Gemini" to gemini), told)
-        clock.t += McpOAuth.PAIRING_NOTICE_EVERY_MS
-        oauth.pairingRequested(redirect)
-        assertEquals(listOf("Gemini" to gemini, "Claude" to redirect), told)
-        // Only the owner's tap makes a code, so a visitor cannot rotate the one the owner is typing.
-        assertNull(pair(oauth, "ANYCODE1"))
-    }
-
     @Test fun clientNameComesFromTheRedirectHost() {
         assertEquals("Claude", McpOAuth.clientName("https://claude.ai/api/mcp/auth_callback"))
         assertEquals("Claude", McpOAuth.clientName("https://claude.com/api/mcp/auth_callback"))

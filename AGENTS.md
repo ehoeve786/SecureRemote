@@ -67,7 +67,7 @@ Android application, namespace and `applicationId` `com.secrm`. Sources under `a
 | `service/McpServerService.kt` | Foreground MCP service: Ktor start/stop, idle watch (`IdleWatch`), screen-off stop, sticky restart. `startFromBoot` is the boot path. |
 | `service/BootReceiver.kt` | `BOOT_COMPLETED`, Samsung/HTC `QUICKBOOT_POWERON`, and `MY_PACKAGE_REPLACED`. Not direct-boot aware. `BootStart` is the action filter and the launch check. |
 | `service/JobWorker.kt` | WorkManager worker plus `JobScheduling`. Runs due jobs and notifies. |
-| `service/PairingNotice.kt` | Heads-up notice when someone opens the OAuth pairing page (`McpOAuth.onPairingRequested`, at most one per 20 s): names the app and shows its callback; **Copy code** (`CopyCodeReceiver`, not exported) makes a fresh pairing code and copies it as a sensitive clip, so the owner pastes it without leaving the AI app's approval page. Private on the lock screen; gone after 10 min. |
+| `service/PairingNotice.kt` | Heads-up notice when someone opens the OAuth pairing page (`McpOAuth.onPairingRequested`, called from `GET /authorize` at most once per 20 s by a route `RateLimit`): names the app and shows its callback; **Copy code** (`CopyCodeReceiver`, not exported) makes a fresh pairing code and copies it as a sensitive clip, so the owner pastes it without leaving the AI app's approval page. Private on the lock screen; gone after 10 min. |
 | `service/Notifications.kt` | `Context.ensureChannel`, used by the MCP, plugin and job notifications. |
 | `plugin/PluginProtocol.kt` | Tasker/MacroDroid intent contract. Host packages pinned by signing-cert SHA-256. |
 | `plugin/EditSettingActivity.kt` | Plugin editor (exported `EDIT_SETTING`). |
