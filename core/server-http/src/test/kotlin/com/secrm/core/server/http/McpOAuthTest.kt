@@ -231,6 +231,18 @@ class McpOAuthTest {
         assertFalse(McpOAuth.allowedRedirect(null))
     }
 
+    @Test fun currentOrNewPairingCodeKeepsALiveCodeUntilItExpiresOrIsUsed() {
+        val clock = Clock()
+        val oauth = newOAuth(clock = clock)
+        val first = oauth.currentOrNewPairingCode()
+        assertEquals("a second tap keeps the code in use", first, oauth.currentOrNewPairingCode())
+        clock.t += 11 * 60_000L
+        val second = oauth.currentOrNewPairingCode()
+        assertTrue("an expired code is replaced", second != first)
+        assertTrue(pair(oauth, second) != null)
+        assertTrue("a used code is replaced", oauth.currentOrNewPairingCode() != second)
+    }
+
     @Test fun clientNameComesFromTheRedirectHost() {
         assertEquals("Claude", McpOAuth.clientName("https://claude.ai/api/mcp/auth_callback"))
         assertEquals("Claude", McpOAuth.clientName("https://claude.com/api/mcp/auth_callback"))

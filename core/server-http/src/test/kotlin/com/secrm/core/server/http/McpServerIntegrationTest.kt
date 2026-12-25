@@ -237,7 +237,7 @@ class McpServerIntegrationTest {
         assertEquals(null, r.headers["location"])
     }
 
-    @Test fun openingThePairingPageTellsThePhoneWhichAppAsksOncePer20s() {
+    @Test fun openingThePairingPageTellsThePhoneWhichAppAsksOncePerMinute() {
         val told = mutableListOf<String>()
         oauth.onPairingRequested = { client, _ -> told += client }
         val gemini = "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-test-id"
@@ -245,7 +245,7 @@ class McpServerIntegrationTest {
             "&code_challenge=abc&code_challenge_method=S256&state=n"
         assertEquals(200, send(remotePort, "GET", "/authorize?$q", remoteHost).status)
         assertEquals(200, send(remotePort, "GET", "/authorize?$q", remoteHost).status)
-        assertEquals("one notice per 20 s", listOf("Gemini"), told)
+        assertEquals("one notice per callback a minute", listOf("Gemini"), told)
         assertEquals(400, send(remotePort, "GET", "/authorize?redirect_uri=https%3A%2F%2Fevil.com%2Fcb", remoteHost).status)
         assertEquals("a refused redirect tells nobody", listOf("Gemini"), told)
     }

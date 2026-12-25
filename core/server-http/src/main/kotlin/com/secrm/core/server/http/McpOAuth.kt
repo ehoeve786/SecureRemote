@@ -55,6 +55,10 @@ class McpOAuth(
     private var pairing: String? = null
     private var pairingExpires = 0L
 
+    /** The live pairing code if one is unexpired, else a new one, so a second tap does not void a code in use. */
+    @Synchronized
+    fun currentOrNewPairingCode(): String = pairing?.takeIf { now() <= pairingExpires } ?: newPairingCode()
+
     /** (app, redirect) when the pairing page opens. Must not create a code, so a stranger cannot rotate it. */
     @Volatile var onPairingRequested: ((client: String, redirect: String) -> Unit)? = null
 
