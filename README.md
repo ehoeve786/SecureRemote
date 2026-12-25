@@ -3,7 +3,7 @@
 An Android app (`com.secrm`) that is two things:
 
 - a lightweight SSH client: terminal, SFTP file browser, keys, port forwards, snippets and scheduled jobs;
-- an MCP server that lets AI agents (Claude, Grok, or any client that can send a bearer token) use the SSH connections the owner has saved, one host at a time and only where the owner allows it.
+- an MCP server that lets AI agents (Claude, Grok, Gemini, or any client that can send a bearer token) use the SSH connections the owner has saved, one host at a time and only where the owner allows it.
 
 For the detailed map of the tree, the security rules and CI, read [`AGENTS.md`](AGENTS.md). For current work, open items and release steps, read [`HANDOFF.md`](HANDOFF.md).
 
@@ -26,7 +26,7 @@ Android 11 (API 30) or later, `arm64-v8a` only. Settings → About shows the ins
 **MCP server**
 - Hand-rolled JSON-RPC over HTTP POST at `/mcp`: `initialize`, `ping`, `tools/list`, `tools/call`. Protocol versions 2025-06-18, 2025-03-26 and 2024-11-05.
 - Port 7823 for callers on the phone itself. Port 7824 is reached from the internet through Tailscale Funnel.
-- Remote auth takes a named agent token, an OAuth token (authorization code + PKCE with a pairing code shown on the phone; Claude and Grok redirect URIs only), or the static bearer. The app stores only hashes.
+- Remote auth takes a named agent token, an OAuth token (authorization code + PKCE with a pairing code shown on the phone; Claude, Grok and Gemini redirect URIs only), or the static bearer. The app stores only hashes.
 - While the server is stopped and Funnel is up, agents get **503** and the phone shows a "tap to start" notice. The server never starts by itself on a request.
 
 ### MCP tools
@@ -48,7 +48,7 @@ Every call is written to an audit log (Settings → Audit) with secrets redacted
 
 1. Settings → start the MCP server and connect Tailscale.
 2. Turn on Public (Funnel). The app asks you to confirm, because this makes port 7824 reachable from the internet.
-3. In Claude or Grok, add the connector URL `https://<tailnet-name>/mcp`.
+3. In Claude, Grok or Gemini, add the connector URL `https://<tailnet-name>/mcp` as a custom connector.
 4. Tap Pair AI client on the phone and enter the code shown.
 
 Clients that cannot send an `Authorization` header need a local proxy that adds it (for example `mcp-remote`).

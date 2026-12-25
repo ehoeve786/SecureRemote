@@ -169,7 +169,7 @@ class McpServerService : Service() {
 
         // Checked on every request against in-memory copies that rotate and revoke update, so a change takes effect
         // without a restart. Names the client a remote bearer belongs to; null means it is not accepted.
-        // An agent token's label, then "Claude" or "Grok" from the OAuth pairing, then "mcp" for the static bearer.
+        // An agent token's label, then the OAuth app's name, then "mcp" for the static bearer.
         // The bearer is hashed once for both hash lookups.
         val identify: (String) -> String? = { presented ->
             val h = sha256Hex(presented)

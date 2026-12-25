@@ -9,7 +9,7 @@ class McpAuth(
     /** Hosts the remote connector may be reached by, read per request (this node's public name). */
     private val remoteAllowedHosts: () -> Set<String>,
     /**
-     * The only remote bearer check: names the client a bearer belongs to (an agent label, "Claude", "Grok", "mcp"),
+     * The only remote bearer check: names the client a bearer belongs to (an agent label, an OAuth app's name, or "mcp"),
      * or null to refuse it. Looked up once per request, and the name goes to audit.
      */
     private val clientOf: (String) -> String?,
