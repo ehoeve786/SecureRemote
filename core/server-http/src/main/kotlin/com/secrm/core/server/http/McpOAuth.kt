@@ -188,14 +188,12 @@ class McpOAuth(
         /** Shown for a client whose redirect is not in [CALLBACKS]. */
         const val OTHER_CLIENT = "MCP client"
 
-        /**
-         * The https callbacks that may receive a code: host to (app, whole-path match). No query or fragment.
-         * Grok (web) may add a trailing slash. Gemini registers its live, sandbox and test relay hosts, each with /r/ and
-         * /a/, all at once; Google's relay passes a code on to the project its path names, so only Gemini custom-app ids
-         * are allowed (rule from PocketPilot #287).
-         */
         private val GEMINI_CALLBACK = GEMINI to Regex("/[ra]/user_bound_custom-mcp-[A-Za-z0-9_-]{1,128}")
 
+        /**
+         * https callbacks that may receive a code: host to (app, whole raw-path match). No query or fragment. Grok may
+         * add a trailing slash; Gemini registers its live, sandbox and test relays with /r/ and /a/ at once (PocketPilot #287).
+         */
         private val CALLBACKS: Map<String, Pair<String, Regex>> = mapOf(
             "claude.ai" to (CLAUDE to Regex("/api/mcp/auth_callback")),
             "claude.com" to (CLAUDE to Regex("/api/mcp/auth_callback")),
