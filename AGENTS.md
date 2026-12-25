@@ -67,6 +67,7 @@ Android application, namespace and `applicationId` `com.secrm`. Sources under `a
 | `service/McpServerService.kt` | Foreground MCP service: Ktor start/stop, idle watch (`IdleWatch`), screen-off stop, sticky restart. `startFromBoot` is the boot path. |
 | `service/BootReceiver.kt` | `BOOT_COMPLETED`, Samsung/HTC `QUICKBOOT_POWERON`, and `MY_PACKAGE_REPLACED`. Not direct-boot aware. `BootStart` is the action filter and the launch check. |
 | `service/JobWorker.kt` | WorkManager worker plus `JobScheduling`. Runs due jobs and notifies. |
+| `service/PairingNotice.kt` | Heads-up notice when someone opens the OAuth pairing page (`McpOAuth.onPairingRequested`, at most one per 20 s): names the app and shows its callback; **Copy code** (`CopyCodeReceiver`, not exported) makes a fresh pairing code and copies it as a sensitive clip, so the owner pastes it without leaving the AI app's approval page. Private on the lock screen; gone after 10 min. |
 | `service/Notifications.kt` | `Context.ensureChannel`, used by the MCP, plugin and job notifications. |
 | `plugin/PluginProtocol.kt` | Tasker/MacroDroid intent contract. Host packages pinned by signing-cert SHA-256. |
 | `plugin/EditSettingActivity.kt` | Plugin editor (exported `EDIT_SETTING`). |
@@ -136,7 +137,7 @@ Both flags default off. The owner turns them on per host in the host edit sheet.
 
 `initialize` echoes the client's `protocolVersion` when it is in `McpProtocol.SUPPORTED_VERSIONS` (2025-06-18, 2025-03-26, 2024-11-05), else answers 2024-11-05; the POST-only JSON transport is valid for all three. Missing or wrong bearer is **401**, with `WWW-Authenticate` pointing at `/.well-known/oauth-protected-resource` (RFC 9728). Wrong host or origin is **403**. `GET /mcp` and `DELETE /mcp` are 405. Body cap is 1 MB. The scheme match is case-insensitive (`Bearer` / `bearer`).
 
-OAuth (`McpOAuth`, routes in `OAuthRoutes.kt`) exists because claude.ai, Grok and Gemini cannot send a static bearer. It is authorization-code + PKCE S256, dynamic registration, rotating refresh tokens. Approval is an 8-character pairing code the phone shows (10 minutes, single use). Only these redirect URIs are accepted (`McpOAuth.CALLBACKS`, host to app and whole-path regex):
+OAuth (`McpOAuth`, routes in `OAuthRoutes.kt`) exists because claude.ai, Grok and Gemini cannot send a static bearer. It is authorization-code + PKCE S256, dynamic registration, rotating refresh tokens. Approval is an 8-character pairing code (10 minutes, single use). Opening the pairing page posts a phone notice (`PairingNotice`) whose **Copy code** makes and copies the code; Settings → Pair AI client still works. Opening the page never makes a code, so a visitor cannot rotate the one the owner is typing. Only these redirect URIs are accepted (`McpOAuth.CALLBACKS`, host to app and whole-path regex):
 
 - `https://claude.ai/api/mcp/auth_callback` and `https://claude.com/api/mcp/auth_callback` → client name **Claude**
 - `https://grok.com/connectors-oauth-exchange-code` and the same path with a trailing slash → client name **Grok**

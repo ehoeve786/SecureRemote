@@ -125,6 +125,7 @@ class SecureRemoteApp : Application() {
         audit = McpAuditLog(this)
         keys = KeyRepository(config)
         oauth = com.secrm.core.server.http.McpOAuth({ config.get("mcp.oauth") }, { config.put("mcp.oauth", it) })
+            .apply { onPairingRequested = { client, redirect -> com.secrm.service.PairingNotice.show(this@SecureRemoteApp, client, redirect) } }
         connections = ConnectionRepository(config, keys)
         dispatcher = CallDispatcher(object : CallDispatcher.AuditSink {
             override suspend fun record(

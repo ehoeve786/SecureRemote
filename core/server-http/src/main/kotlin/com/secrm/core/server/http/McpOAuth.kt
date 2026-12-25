@@ -56,6 +56,24 @@ class McpOAuth(
     private var pairingExpires = 0L
 
     /**
+     * Told (app name, redirect URI) when someone opens the pairing page, so the phone can offer the code without
+     * the owner leaving that page. It must not create a code: the owner does, so a stranger cannot rotate it.
+     */
+    @Volatile var onPairingRequested: ((client: String, redirect: String) -> Unit)? = null
+    private var lastPairingNotice = 0L
+
+    /** Calls [onPairingRequested] for an allowed [redirect], at most once per [PAIRING_NOTICE_EVERY_MS]. */
+    fun pairingRequested(redirect: String) {
+        val client = callback(redirect) ?: return
+        synchronized(this) {
+            val t = now()
+            if (t - lastPairingNotice < PAIRING_NOTICE_EVERY_MS) return
+            lastPairingNotice = t
+        }
+        onPairingRequested?.invoke(client, redirect)
+    }
+
+    /**
      * A new single-use pairing code, valid for 10 minutes. Guessing is bounded by the route's rate limit
      * (about 100 tries in that time against 31^8 codes), not a wrong-try lockout, which anyone who has
      * the public URL could trip to cancel the owner's code.
@@ -178,6 +196,9 @@ class McpOAuth(
         const val CLAUDE = "Claude"
         const val GROK = "Grok"
         const val GEMINI = "Gemini"
+        /** One pairing notice per this many ms, so loading the public page cannot flood the phone. */
+        const val PAIRING_NOTICE_EVERY_MS = 20_000L
+
         /** Shown for a client whose redirect is not in [CALLBACKS]. */
         const val OTHER_CLIENT = "MCP client"
 
