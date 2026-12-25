@@ -75,7 +75,7 @@ internal class RateLimit(
     }
 }
 
-/** OAuth discovery, registration, authorization (by pairing code) and token endpoints for claude.ai and Grok. */
+/** OAuth discovery, registration, authorization (by pairing code) and token endpoints for claude.ai, Grok, and Gemini. */
 internal fun Route.oauthRoutes(oauth: McpOAuth, mcpPath: String) {
     // Shared across callers, so a flood can briefly delay a refresh but cannot exhaust memory or CPU.
     val registerLimit = RateLimit(max = 20)
@@ -156,7 +156,7 @@ internal fun Route.oauthRoutes(oauth: McpOAuth, mcpPath: String) {
     }
 }
 
-private const val ONLY_KNOWN_CLIENTS = "Only Claude or Grok can connect"
+private const val ONLY_KNOWN_CLIENTS = "Only Claude, Grok, or Gemini can connect"
 
 private fun pairingPage(redirect: String?, state: String?, challenge: String?, error: Boolean) = """
 <!doctype html><meta name=viewport content="width=device-width,initial-scale=1">
