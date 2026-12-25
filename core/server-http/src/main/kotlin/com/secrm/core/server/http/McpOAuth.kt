@@ -188,23 +188,33 @@ class McpOAuth(
         /** Shown for a client whose redirect is not in [CALLBACKS]. */
         const val OTHER_CLIENT = "MCP client"
 
+        private val GEMINI_CALLBACK = GEMINI to Regex("/[ra]/user_bound_custom-mcp-[A-Za-z0-9_-]{1,128}")
+
         /**
-         * The https callbacks that may receive a code: host to (app, whole-path match). No query or fragment.
-         * Grok (web) may add a trailing slash; Gemini's path ends in a per-user connector id.
+         * https callbacks that may receive a code: host to (app, whole raw-path match). No query or fragment. Grok may
+         * add a trailing slash. Gemini registers its live, sandbox and test relays with /r/ and /a/ at once (PocketPilot
+         * #287); only the live relay gets codes, the other two are only accepted at registration ([REGISTER_ONLY]).
          */
         private val CALLBACKS: Map<String, Pair<String, Regex>> = mapOf(
             "claude.ai" to (CLAUDE to Regex("/api/mcp/auth_callback")),
             "claude.com" to (CLAUDE to Regex("/api/mcp/auth_callback")),
             "grok.com" to (GROK to Regex("/connectors-oauth-exchange-code/?")),
-            "oauth-redirect.googleusercontent.com" to (GEMINI to Regex("/r/user_bound_custom-mcp-(?!.*\\.\\.)[A-Za-z0-9._-]+")),
+            "oauth-redirect.googleusercontent.com" to GEMINI_CALLBACK,
+        )
+        private val REGISTER_ONLY: Map<String, Pair<String, Regex>> = mapOf(
+            "oauth-redirect-sandbox.googleusercontent.com" to GEMINI_CALLBACK,
+            "oauth-redirect-test.googleusercontent.com" to GEMINI_CALLBACK,
         )
 
-        private fun callback(uri: String?) = runCatching { URI(uri) }.getOrNull()?.takeIf {
+        private fun callback(uri: String?, table: Map<String, Pair<String, Regex>> = CALLBACKS) = runCatching { URI(uri) }.getOrNull()?.takeIf {
             it.scheme == "https" && it.rawUserInfo == null && it.port == -1 && it.rawQuery == null && it.rawFragment == null
-        }?.let { u -> CALLBACKS[u.host?.lowercase()]?.takeIf { (_, path) -> u.path?.let(path::matches) == true }?.first }
+        }?.let { u -> table[u.host?.lowercase()]?.takeIf { (_, path) -> u.rawPath?.let(path::matches) == true }?.first }
 
         /** Only the callbacks in [CALLBACKS]. */
         fun allowedRedirect(uri: String?) = callback(uri) != null
+
+        /** Accepted in a registration's redirect list: [allowedRedirect], or a Gemini relay that never gets a code. */
+        fun registrable(uri: String?) = allowedRedirect(uri) || callback(uri, REGISTER_ONLY) != null
 
         /** The display name of the app behind a redirect URI, or [OTHER_CLIENT]. */
         fun clientName(redirect: String?) = callback(redirect) ?: OTHER_CLIENT

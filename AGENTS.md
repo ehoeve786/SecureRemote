@@ -141,7 +141,7 @@ OAuth (`McpOAuth`, routes in `OAuthRoutes.kt`) exists because claude.ai, Grok an
 
 - `https://claude.ai/api/mcp/auth_callback` and `https://claude.com/api/mcp/auth_callback` → client name **Claude**
 - `https://grok.com/connectors-oauth-exchange-code` and the same path with a trailing slash → client name **Grok**
-- `https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-<id>` (`<id>` `[A-Za-z0-9._-]+`, no `..`) → client name **Gemini** (#108). The format comes from community write-ups; Gemini Enterprise's `vertexaisearch…` callback is rejected. `client_id` and any secret are ignored; the pairing code authorizes.
+- `https://oauth-redirect{,-sandbox,-test}.googleusercontent.com/{r,a}/user_bound_custom-mcp-<id>` (`<id>` `[A-Za-z0-9_-]{1,128}`) → client name **Gemini** (#108). The Gemini app registers all six at once (rule from PocketPilot #287); `/register` accepts them (`McpOAuth.registrable`), but only the live `oauth-redirect` host can receive a code (`allowedRedirect`), and a registration needs at least one such callback. Gemini Enterprise's `vertexaisearch…` callback is rejected. `client_id` and any secret are ignored; the pairing code authorizes.
 
 Look-alike hosts are rejected. Each token stores that client name. Lines saved before the client field are treated as Claude. Replaying a rotated refresh token revokes its family (30 s grace for a lost response). Access tokens last 1 hour; refresh tokens 30 days. Hashes only are persisted under `mcp.oauth`.
 

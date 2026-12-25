@@ -250,16 +250,29 @@ class McpServerIntegrationTest {
         assertEquals("a refused redirect tells nobody", listOf("Gemini"), told)
     }
 
+    @Test fun geminiRegistersItsSixCallbacksAtOnce() {
+        val six = listOf("oauth-redirect", "oauth-redirect-sandbox", "oauth-redirect-test").flatMap { host ->
+            listOf("r", "a").map { "https://$host.googleusercontent.com/$it/user_bound_custom-mcp-f07df11e5ce5c79a3112e9a3" }
+        }
+        registerPairAndCall(six.first(), "Gemini", registered = six)
+    }
+
+    @Test fun registerRefusesAListWithNoCallbackThatCanGetACode() {
+        val r = send(remotePort, "POST", "/register", remoteHost,
+            body = """{"redirect_uris":["https://oauth-redirect-test.googleusercontent.com/r/user_bound_custom-mcp-f07df11e5ce5c79a3112e9a3"]}""")
+        assertEquals(400, r.status)
+    }
+
     @Test fun grokCanRegisterAndPair() = registerPairAndCall("https://grok.com/connectors-oauth-exchange-code/", "Grok")
 
     @Test fun geminiCanRegisterAndPair() =
         registerPairAndCall("https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-test-id", "Gemini")
 
     /** Registers [redirect], pairs it with a code and calls MCP with the token, as the app named [name] would. */
-    private fun registerPairAndCall(redirect: String, name: String) {
+    private fun registerPairAndCall(redirect: String, name: String, registered: List<String> = listOf(redirect)) {
         val reg = send(remotePort, "POST", "/register", remoteHost,
-            body = """{"client_name":"$name","redirect_uris":["$redirect"]}""")
-        assertEquals(201, reg.status)
+            body = """{"client_name":"$name","redirect_uris":[${registered.joinToString(",") { "\"$it\"" }}]}""")
+        assertEquals(reg.body, 201, reg.status)
         assertTrue(reg.body, reg.json["client_id"]!!.jsonPrimitive.content.startsWith(name.lowercase() + "-"))
 
         val verifier = "a-verifier-long-enough-for-pkce-0123456789abc"

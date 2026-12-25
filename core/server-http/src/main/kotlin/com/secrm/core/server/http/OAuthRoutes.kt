@@ -111,13 +111,14 @@ internal fun Route.oauthRoutes(oauth: McpOAuth, mcpPath: String) {
         val uris = runCatching {
             Json.parseToJsonElement(body).jsonObject["redirect_uris"]!!.jsonArray.map { it.jsonPrimitive.content }
         }.getOrDefault(emptyList())
-        if (uris.isEmpty() || !uris.all(McpOAuth::allowedRedirect)) {
+        // Every URI must be one we know, and at least one must be able to receive a code.
+        if (!uris.all(McpOAuth::registrable) || uris.none(McpOAuth::allowedRedirect)) {
             return@post call.json(HttpStatusCode.BadRequest) {
                 put("error", "invalid_redirect_uri"); put("error_description", ONLY_KNOWN_CLIENTS)
             }
         }
         call.json(HttpStatusCode.Created) {
-            put("client_id", McpOAuth.clientName(uris.first()).lowercase().replace(' ', '-') + "-" + System.nanoTime())
+            put("client_id", McpOAuth.clientName(uris.first(McpOAuth::allowedRedirect)).lowercase().replace(' ', '-') + "-" + System.nanoTime())
             putJsonArray("redirect_uris") { uris.forEach { add(it) } }
             put("token_endpoint_auth_method", "none")
         }
