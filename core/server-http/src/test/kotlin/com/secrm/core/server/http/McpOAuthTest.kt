@@ -185,7 +185,7 @@ class McpOAuthTest {
         assertEquals("", store[0])
     }
 
-    @Test fun onlyClaudeAndGrokRedirectsAreAllowed() {
+    @Test fun onlyClaudeGrokAndGeminiRedirectsAreAllowed() {
         assertTrue(McpOAuth.allowedRedirect("https://claude.ai/api/mcp/auth_callback"))
         assertTrue(McpOAuth.allowedRedirect("https://claude.com/api/mcp/auth_callback"))
         assertTrue(McpOAuth.allowedRedirect("https://grok.com/connectors-oauth-exchange-code/"))
@@ -209,6 +209,21 @@ class McpOAuthTest {
         assertFalse(McpOAuth.allowedRedirect("https://claude.ai.evil.com/callback"))
         assertFalse(McpOAuth.allowedRedirect("https://evil.com/?https://claude.ai"))
         assertFalse(McpOAuth.allowedRedirect(null))
+        assertTrue(McpOAuth.allowedRedirect("https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-abc123"))
+        assertTrue(McpOAuth.allowedRedirect("https://OAUTH-REDIRECT.GOOGLEUSERCONTENT.COM/r/user_bound_custom-mcp-my_connector.v1"))
+        assertFalse(McpOAuth.allowedRedirect("http://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-abc123"))
+        assertFalse(McpOAuth.allowedRedirect("https://oauth-redirect.googleusercontent.com.evil.com/r/user_bound_custom-mcp-abc123"))
+        assertFalse(McpOAuth.allowedRedirect("https://x.oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-abc123"))
+        assertFalse(McpOAuth.allowedRedirect("https://evil.com@oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-abc123"))
+        assertFalse(McpOAuth.allowedRedirect("https://oauth-redirect.googleusercontent.com:8443/r/user_bound_custom-mcp-abc123"))
+        assertFalse(McpOAuth.allowedRedirect("https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-"))
+        assertFalse(McpOAuth.allowedRedirect("https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-abc/extra"))
+        assertFalse(McpOAuth.allowedRedirect("https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-abc..def"))
+        assertFalse(McpOAuth.allowedRedirect("https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-abc%20def"))
+        assertFalse(McpOAuth.allowedRedirect("https://oauth-redirect.googleusercontent.com/r/other-abc123"))
+        assertFalse(McpOAuth.allowedRedirect("https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-abc123?next=https://evil.com"))
+        assertFalse(McpOAuth.allowedRedirect("https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-abc123#x"))
+        assertFalse(McpOAuth.allowedRedirect("https://grok.com/r/user_bound_custom-mcp-abc123"))
         assertFalse(McpOAuth.allowedRedirect("not a uri"))
     }
 
@@ -217,23 +232,30 @@ class McpOAuthTest {
         assertEquals("Claude", McpOAuth.clientName("https://claude.com/api/mcp/auth_callback"))
         assertEquals("Grok", McpOAuth.clientName("https://grok.com/connectors-oauth-exchange-code/"))
         assertEquals("Grok", McpOAuth.clientName("https://grok.com/connectors-oauth-exchange-code"))
+        assertEquals("Gemini", McpOAuth.clientName("https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-abc123"))
+        assertEquals(McpOAuth.OTHER_CLIENT, McpOAuth.clientName("https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-"))
         assertEquals(McpOAuth.OTHER_CLIENT, McpOAuth.clientName("https://evil.com/cb"))
         assertEquals(McpOAuth.OTHER_CLIENT, McpOAuth.clientName(null))
     }
 
     @Test fun tokensRememberWhichClientTheyWereIssuedTo() {
         val grok = "https://grok.com/connectors-oauth-exchange-code/"
+        val gemini = "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-abc123"
         val store = arrayOfNulls<String>(1)
         val oauth = newOAuth(store)
         val (claudeAccess, _) = requireNotNull(exchange(oauth, requireNotNull(pair(oauth, oauth.newPairingCode()))))
         val grokCode = requireNotNull(oauth.authorize(oauth.newPairingCode(), challenge, grok))
         val (grokAccess, grokRefresh) = requireNotNull(oauth.token(mapOf(
             "grant_type" to "authorization_code", "code" to grokCode, "code_verifier" to verifier, "redirect_uri" to grok)))
+        val geminiCode = requireNotNull(oauth.authorize(oauth.newPairingCode(), challenge, gemini))
+        val (geminiAccess, _) = requireNotNull(oauth.token(mapOf(
+            "grant_type" to "authorization_code", "code" to geminiCode, "code_verifier" to verifier, "redirect_uri" to gemini)))
         assertEquals("Claude", oauth.clientOf(claudeAccess))
         assertEquals("Grok", oauth.clientOf(grokAccess))
+        assertEquals("Gemini", oauth.clientOf(geminiAccess))
         assertNull("refresh token is not an access token", oauth.clientOf(grokRefresh))
         assertNull(oauth.clientOf("not-a-token"))
-        assertEquals(listOf("Claude", "Grok"), oauth.connectedClients())
+        assertEquals(listOf("Claude", "Gemini", "Grok"), oauth.connectedClients())
 
         // A refresh keeps the client, and so does a restart (the name is persisted with the token).
         val (refreshed, _) = requireNotNull(oauth.token(mapOf("grant_type" to "refresh_token", "refresh_token" to grokRefresh)))
