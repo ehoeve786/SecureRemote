@@ -38,7 +38,7 @@ fun KeystoreRecoveryPrompt(app: SecureRemoteApp) {
         },
         confirmButton = {
             TextButton({
-                // Reset ends every grant and MCP session too: Claude and Grok connections are not kept.
+                // Reset also ends every OAuth grant and MCP session.
                 app.resetStorage()
                 open = false
             }) { Text("Reset") }

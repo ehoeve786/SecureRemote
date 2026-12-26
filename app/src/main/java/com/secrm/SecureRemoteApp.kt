@@ -26,6 +26,7 @@ import com.secrm.data.McpPrefs
 import com.secrm.service.JobScheduling
 import com.secrm.data.SnippetStore
 import com.secrm.service.BootReceiver
+import com.secrm.service.PairingNotice
 import com.secrm.service.McpServerService
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -125,6 +126,7 @@ class SecureRemoteApp : Application() {
         audit = McpAuditLog(this)
         keys = KeyRepository(config)
         oauth = com.secrm.core.server.http.McpOAuth({ config.get("mcp.oauth") }, { config.put("mcp.oauth", it) })
+            .apply { onPairingRequested = { client, redirect -> PairingNotice.show(this@SecureRemoteApp, client, redirect) } }
         connections = ConnectionRepository(config, keys)
         dispatcher = CallDispatcher(object : CallDispatcher.AuditSink {
             override suspend fun record(

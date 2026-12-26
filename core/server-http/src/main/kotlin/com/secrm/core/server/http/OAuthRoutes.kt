@@ -75,13 +75,15 @@ internal class RateLimit(
     }
 }
 
-/** OAuth discovery, registration, authorization (by pairing code) and token endpoints for claude.ai and Grok. */
+/** OAuth discovery, registration, authorization (by pairing code) and token endpoints for AI connector apps. */
 internal fun Route.oauthRoutes(oauth: McpOAuth, mcpPath: String) {
     // Shared across callers, so a flood can briefly delay a refresh but cannot exhaust memory or CPU.
     val registerLimit = RateLimit(max = 20)
     // Per client_id, so one client's burst cannot slow the others' refreshes.
     val tokenLimit = ClientRateLimits(max = 60)
     val pairingLimit = RateLimit(max = 10) // the only bound on guessing a pairing code (see McpOAuth.newPairingCode)
+    // Loading the public page cannot flood the phone: one notice per callback a minute, a few a minute in all.
+    val noticeLimit = ClientRateLimits(max = 1)
     get("/.well-known/oauth-protected-resource/{rest...}") {
         call.json {
             put("resource", call.base() + mcpPath)
@@ -109,13 +111,14 @@ internal fun Route.oauthRoutes(oauth: McpOAuth, mcpPath: String) {
         val uris = runCatching {
             Json.parseToJsonElement(body).jsonObject["redirect_uris"]!!.jsonArray.map { it.jsonPrimitive.content }
         }.getOrDefault(emptyList())
-        if (uris.isEmpty() || !uris.all(McpOAuth::allowedRedirect)) {
+        // Every URI must be one we know, and at least one must be able to receive a code.
+        if (!uris.all(McpOAuth::registrable) || uris.none(McpOAuth::allowedRedirect)) {
             return@post call.json(HttpStatusCode.BadRequest) {
                 put("error", "invalid_redirect_uri"); put("error_description", ONLY_KNOWN_CLIENTS)
             }
         }
         call.json(HttpStatusCode.Created) {
-            put("client_id", McpOAuth.clientName(uris.first()).lowercase().replace(' ', '-') + "-" + System.nanoTime())
+            put("client_id", McpOAuth.clientName(uris.first(McpOAuth::allowedRedirect)).lowercase().replace(' ', '-') + "-" + System.nanoTime())
             putJsonArray("redirect_uris") { uris.forEach { add(it) } }
             put("token_endpoint_auth_method", "none")
         }
@@ -126,6 +129,8 @@ internal fun Route.oauthRoutes(oauth: McpOAuth, mcpPath: String) {
         if (p["response_type"] != "code" || p["code_challenge_method"] != "S256" || p["code_challenge"].isNullOrEmpty()) {
             return@get call.respondRedirect(p["redirect_uri"] + "?error=invalid_request&state=" + enc(p["state"].orEmpty()))
         }
+        val redirect = p["redirect_uri"]!!
+        if (noticeLimit.allow(redirect)) oauth.onPairingRequested?.invoke(McpOAuth.clientName(redirect), redirect)
         call.respondText(pairingPage(p["redirect_uri"], p["state"], p["code_challenge"], error = false), ContentType.Text.Html)
     }
     post("/authorize") {
@@ -156,14 +161,15 @@ internal fun Route.oauthRoutes(oauth: McpOAuth, mcpPath: String) {
     }
 }
 
-private const val ONLY_KNOWN_CLIENTS = "Only Claude or Grok can connect"
+private const val ONLY_KNOWN_CLIENTS = "Only Claude, Grok, or Gemini can connect"
 
 private fun pairingPage(redirect: String?, state: String?, challenge: String?, error: Boolean) = """
 <!doctype html><meta name=viewport content="width=device-width,initial-scale=1">
 <title>Connect to SecureRemote</title>
 <body style="font-family:sans-serif;max-width:420px;margin:40px auto;padding:0 16px">
 <h2>Connect ${esc(McpOAuth.clientName(redirect))} to SecureRemote</h2>
-<p>Open SecureRemote → Settings → MCP server, tap <b>Pair AI client</b> and enter the code.</p>
+<p>If SecureRemote shows a notice, tap <b>Copy code</b> on it and paste the code here.
+Otherwise open SecureRemote → Settings → MCP server and tap <b>Pair AI client</b>.</p>
 ${if (error) "<p style=color:#c00>That code is wrong or expired. Get a new one in the app.</p>" else ""}
 <form method=post action=/authorize>
 <input type=hidden name=redirect_uri value="${esc(redirect)}">

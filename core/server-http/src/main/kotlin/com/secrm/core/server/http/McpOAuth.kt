@@ -8,11 +8,11 @@ import java.security.SecureRandom
 import java.util.Base64
 
 /**
- * Minimal OAuth 2.1 server so claude.ai and Grok can add the MCP endpoint as a custom connector (they
+ * Minimal OAuth 2.1 server so the AI apps in [CALLBACKS] can add the MCP endpoint as a custom connector (they
  * cannot send a static bearer token). Dynamic client registration, authorization code with PKCE (S256
  * only) and rotating refresh tokens, after PocketPilot's AuthorizationServer. Approval is the
- * pairing code the app shows: only someone holding the phone can connect. Only Claude's and Grok's
- * redirect URIs are accepted, and every token remembers which of them it was issued to (see
+ * pairing code the app shows: only someone holding the phone can connect. Only redirect URIs in [CALLBACKS]
+ * are accepted, and every token remembers which app it was issued to (see
  * [clientName]). Tokens are kept as SHA-256 hashes through [load]/[save].
  *
  * Every token belongs to a family. Replaying a rotated refresh token revokes its whole family,
@@ -55,6 +55,13 @@ class McpOAuth(
     private var pairing: String? = null
     private var pairingExpires = 0L
 
+    /** The live pairing code if one is unexpired, else a new one, so a second tap does not void a code in use. */
+    @Synchronized
+    fun currentOrNewPairingCode(): String = pairing?.takeIf { now() <= pairingExpires } ?: newPairingCode()
+
+    /** (app, redirect) when the pairing page opens. Must not create a code, so a stranger cannot rotate it. */
+    @Volatile var onPairingRequested: ((client: String, redirect: String) -> Unit)? = null
+
     /**
      * A new single-use pairing code, valid for 10 minutes. Guessing is bounded by the route's rate limit
      * (about 100 tries in that time against 31^8 codes), not a wrong-try lockout, which anyone who has
@@ -68,7 +75,7 @@ class McpOAuth(
     @Synchronized
     fun isValid(token: String) = clientOf(token) != null
 
-    /** The display name of the client a live access token was issued to ("Claude", "Grok"), or null if it is not valid. */
+    /** The display name of the app a live access token was issued to (see [CALLBACKS]), or null if it is not valid. */
     @Synchronized
     fun clientOf(token: String): String? = clientOfHash(sha(token))
 
@@ -177,31 +184,39 @@ class McpOAuth(
 
         const val CLAUDE = "Claude"
         const val GROK = "Grok"
-        /** Shown for a client whose redirect host is not one of [CALLBACKS]' known apps. */
+        const val GEMINI = "Gemini"
+        /** Shown for a client whose redirect is not in [CALLBACKS]. */
         const val OTHER_CLIENT = "MCP client"
 
-        private const val CLAUDE_CALLBACK_PATH = "/api/mcp/auth_callback"
-        private const val GROK_CALLBACK_PATH = "/connectors-oauth-exchange-code"
+        private val GEMINI_CALLBACK = GEMINI to Regex("/[ra]/user_bound_custom-mcp-[A-Za-z0-9_-]{1,128}")
 
         /**
-         * The https callbacks that may receive a code, by host, with the client each one belongs to. Host and path
-         * must match exactly; no query or fragment. Grok (web) sends its callback with a trailing slash
-         * (https://grok.com/connectors-oauth-exchange-code/), so both forms are listed.
+         * https callbacks that may receive a code: host to (app, whole raw-path match). No query or fragment. Grok may
+         * add a trailing slash. Gemini registers its live, sandbox and test relays with /r/ and /a/ at once (PocketPilot
+         * #287); only the live relay gets codes, the other two are only accepted at registration ([REGISTER_ONLY]).
          */
-        private val CALLBACKS: Map<String, Pair<String, Set<String>>> = mapOf(
-            "claude.ai" to (CLAUDE to setOf(CLAUDE_CALLBACK_PATH)),
-            "claude.com" to (CLAUDE to setOf(CLAUDE_CALLBACK_PATH)),
-            "grok.com" to (GROK to setOf(GROK_CALLBACK_PATH, "$GROK_CALLBACK_PATH/")),
+        private val CALLBACKS: Map<String, Pair<String, Regex>> = mapOf(
+            "claude.ai" to (CLAUDE to Regex("/api/mcp/auth_callback")),
+            "claude.com" to (CLAUDE to Regex("/api/mcp/auth_callback")),
+            "grok.com" to (GROK to Regex("/connectors-oauth-exchange-code/?")),
+            "oauth-redirect.googleusercontent.com" to GEMINI_CALLBACK,
+        )
+        private val REGISTER_ONLY: Map<String, Pair<String, Regex>> = mapOf(
+            "oauth-redirect-sandbox.googleusercontent.com" to GEMINI_CALLBACK,
+            "oauth-redirect-test.googleusercontent.com" to GEMINI_CALLBACK,
         )
 
-        private fun callback(uri: String?) = runCatching { URI(uri) }.getOrNull()?.takeIf {
+        private fun callback(uri: String?, table: Map<String, Pair<String, Regex>> = CALLBACKS) = runCatching { URI(uri) }.getOrNull()?.takeIf {
             it.scheme == "https" && it.rawUserInfo == null && it.port == -1 && it.rawQuery == null && it.rawFragment == null
-        }?.let { u -> CALLBACKS[u.host?.lowercase()]?.takeIf { (_, paths) -> u.path in paths }?.first }
+        }?.let { u -> table[u.host?.lowercase()]?.takeIf { (_, path) -> u.rawPath?.let(path::matches) == true }?.first }
 
-        /** Claude's and Grok's OAuth callbacks only. */
+        /** Only the callbacks in [CALLBACKS]. */
         fun allowedRedirect(uri: String?) = callback(uri) != null
 
-        /** The display name of the app behind a redirect URI: "Claude", "Grok", or [OTHER_CLIENT]. */
+        /** Accepted in a registration's redirect list: [allowedRedirect], or a Gemini relay that never gets a code. */
+        fun registrable(uri: String?) = allowedRedirect(uri) || callback(uri, REGISTER_ONLY) != null
+
+        /** The display name of the app behind a redirect URI, or [OTHER_CLIENT]. */
         fun clientName(redirect: String?) = callback(redirect) ?: OTHER_CLIENT
     }
 }

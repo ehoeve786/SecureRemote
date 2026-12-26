@@ -4,7 +4,7 @@ Notes for people and coding agents in this tree. Update this file in the same ch
 
 ## What this is
 
-Secure Remote Manager (MCP Server Edition) is an Android app (`applicationId` `com.secrm`). It is a lightweight SSH client and an MCP server that exposes the owner's saved SSH connections to AI agents (Claude, Grok, and any client that can send a bearer token). License Apache-2.0. Default branch `main`. Gradle root name `SecureRemoteManager`.
+Secure Remote Manager (MCP Server Edition) is an Android app (`applicationId` `com.secrm`). It is a lightweight SSH client and an MCP server that exposes the owner's saved SSH connections to AI agents (Claude, Grok, Gemini, and any client that can send a bearer token). License Apache-2.0. Default branch `main`. Gradle root name `SecureRemoteManager`.
 
 Stack that is actually in the build files: Kotlin (JVM 17), Jetpack Compose (Material 3), JSch (`com.github.mwiede:jsch`), Ktor CIO 3.0.3, AndroidX Security-Crypto. MCP is hand-rolled in `core/server-mcp` (protocol 2025-06-18, 2025-03-26 and 2024-11-05; `initialize`, `notifications/initialized`, `ping`, `tools/list`, `tools/call`). There is no ViewModel layer. State lives on `SecureRemoteApp`, `HostSessions`, the `app/.../data` stores, and Compose state.
 
@@ -67,6 +67,7 @@ Android application, namespace and `applicationId` `com.secrm`. Sources under `a
 | `service/McpServerService.kt` | Foreground MCP service: Ktor start/stop, idle watch (`IdleWatch`), screen-off stop, sticky restart. `startFromBoot` is the boot path. |
 | `service/BootReceiver.kt` | `BOOT_COMPLETED`, Samsung/HTC `QUICKBOOT_POWERON`, and `MY_PACKAGE_REPLACED`. Not direct-boot aware. `BootStart` is the action filter and the launch check. |
 | `service/JobWorker.kt` | WorkManager worker plus `JobScheduling`. Runs due jobs and notifies. |
+| `service/PairingNotice.kt` | Heads-up notice when someone opens the OAuth pairing page (`McpOAuth.onPairingRequested`, called from `GET /authorize` at most once per callback a minute and 4 a minute in all, by a route `ClientRateLimits`). One notice per callback (tagged by it), alert once, private on the lock screen, gone after 10 min. It names the app and shows the callback. **Copy code** (`CopyCodeReceiver`, not exported) copies the live pairing code, or a new one (`McpOAuth.currentOrNewPairingCode`), as a sensitive clip. The code itself is never shown on the notice, because apps with notification access could read it there. |
 | `service/Notifications.kt` | `Context.ensureChannel`, used by the MCP, plugin and job notifications. |
 | `plugin/PluginProtocol.kt` | Tasker/MacroDroid intent contract. Host packages pinned by signing-cert SHA-256. |
 | `plugin/EditSettingActivity.kt` | Plugin editor (exported `EDIT_SETTING`). |
@@ -136,23 +137,24 @@ Both flags default off. The owner turns them on per host in the host edit sheet.
 
 `initialize` echoes the client's `protocolVersion` when it is in `McpProtocol.SUPPORTED_VERSIONS` (2025-06-18, 2025-03-26, 2024-11-05), else answers 2024-11-05; the POST-only JSON transport is valid for all three. Missing or wrong bearer is **401**, with `WWW-Authenticate` pointing at `/.well-known/oauth-protected-resource` (RFC 9728). Wrong host or origin is **403**. `GET /mcp` and `DELETE /mcp` are 405. Body cap is 1 MB. The scheme match is case-insensitive (`Bearer` / `bearer`).
 
-OAuth (`McpOAuth`, routes in `OAuthRoutes.kt`) exists because claude.ai and Grok cannot send a static bearer. It is authorization-code + PKCE S256, dynamic registration, rotating refresh tokens. Approval is an 8-character pairing code the phone shows (10 minutes, single use). Only these redirect URIs are accepted:
+OAuth (`McpOAuth`, routes in `OAuthRoutes.kt`) exists because claude.ai, Grok and Gemini cannot send a static bearer. It is authorization-code + PKCE S256, dynamic registration, rotating refresh tokens. Approval is an 8-character pairing code (10 minutes, single use). Opening the pairing page posts a phone notice (`PairingNotice`) whose **Copy code** makes and copies the code; Settings → Pair AI client still works. Opening the page never makes a code, so a visitor cannot rotate the one the owner is typing. Only these redirect URIs are accepted (`McpOAuth.CALLBACKS`, host to app and whole-path regex):
 
 - `https://claude.ai/api/mcp/auth_callback` and `https://claude.com/api/mcp/auth_callback` → client name **Claude**
 - `https://grok.com/connectors-oauth-exchange-code` and the same path with a trailing slash → client name **Grok**
+- `https://oauth-redirect{,-sandbox,-test}.googleusercontent.com/{r,a}/user_bound_custom-mcp-<id>` (`<id>` `[A-Za-z0-9_-]{1,128}`) → client name **Gemini** (#108). The Gemini app registers all six at once (rule from PocketPilot #287); `/register` accepts them (`McpOAuth.registrable`), but only the live `oauth-redirect` host can receive a code (`allowedRedirect`), and a registration needs at least one such callback. Gemini Enterprise's `vertexaisearch…` callback is rejected. `client_id` and any secret are ignored; the pairing code authorizes.
 
 Look-alike hosts are rejected. Each token stores that client name. Lines saved before the client field are treated as Claude. Replaying a rotated refresh token revokes its family (30 s grace for a lost response). Access tokens last 1 hour; refresh tokens 30 days. Hashes only are persisted under `mcp.oauth`.
 
 **Client label** on a request (`McpServerService` `identify`, called once per request by `McpAuth.check` and returned in `Decision.Allow.client`, stored on `Session.clientLabel` and `AuditEntry.client`). `identify` (`McpAuth`'s `clientOf`) is also the only remote bearer check: a bearer it names is accepted, one it does not is 401. `McpAuth` has no other remote acceptance path.
 
 1. `AgentTokens.match` — the agent's label (owner-chosen, max 40 chars).
-2. Else `McpOAuth.clientOf` — `"Claude"` or `"Grok"`.
+2. Else `McpOAuth.clientOf` — `"Claude"`, `"Grok"` or `"Gemini"`.
 3. Else the static remote bearer — `"mcp"`.
 4. Local port does not go through `clientOf`; the HTTP layer falls back to `"mcp"`.
 
 `AgentTokens` (`app/.../data/AgentTokens.kt`) stores only SHA-256 of each token in the encrypted store (`mcp.agent_tokens`). The plaintext is returned once from `create`. `revoke` keeps the row. The parsed list is cached in memory and updated on each write; MCP auth hashes the presented bearer once (`matchHash`, `McpOAuth.clientOfHash`) and compares the static bearer against `SecureRemoteApp.mcpBearer` (decrypted once, cleared on rotate and reset). `McpPrefs` is ordinary SharedPreferences (`mcp`): idle minutes (default 30, 0 = never), stop-on-screen-off, `autoStart` (app-open resume, default on), and `startOnBoot` (default off). It does not hold tokens.
 
-Settings copy for humans: start the server, connect Tailscale, turn on Public (Funnel), add the connector URL `https://<tailnet-name>/mcp` in Claude or Grok, then Pair AI client and enter the code.
+Settings copy for humans: start the server, connect Tailscale, turn on Public (Funnel), add the connector URL `https://<tailnet-name>/mcp` in Claude, Grok or Gemini, then Pair AI client and enter the code.
 
 **Integration note, not an app bug.** Anything that cannot set `Authorization` gets 401. Connectors in that shape need a local proxy that injects the header (common pattern: `mcp-remote` plus a header file). Do not weaken `McpAuth` to make that work.
 
@@ -237,6 +239,10 @@ Removing either step will fail the instrumented job again on stock runners. The 
 
 Squash-merge subjects, newest first. Do not treat this as a changelog.
 
+- **#111** `cb3ff77` — Gemini's six callbacks are accepted at registration (live, sandbox and test relays, `/r/` and `/a/`); only the live relay gets codes. Gemini connector confirmed working on the phone (1.0.560).
+- **#110** `1472b8d` — pairing notice: opening the pairing page posts a phone notice with Copy code (the code is copied, never shown).
+- **#109** `1f06774` — Settings and docs name Gemini ("AI app" in labels); `McpOAuth.CALLBACKS` maps host to (app, path regex); #108 simplified.
+- **#108** `bbe21f6` — Gemini may connect as an OAuth custom connector (its `oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-<id>` callback).
 - **#107** `9e44d34` — connects bring a tunnel up without turning it on (HANDOFF to-do 5); Settings offers Connect for a tunnel up only for a connection; Funnel only while the owner has Tailscale on.
 - `6bf8ad4` — review-before-push rule recorded (Conventions).
 - `fcd85ce` — README rewritten to match the tree (to-do 4).

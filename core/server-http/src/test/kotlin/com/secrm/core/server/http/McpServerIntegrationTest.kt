@@ -237,35 +237,66 @@ class McpServerIntegrationTest {
         assertEquals(null, r.headers["location"])
     }
 
-    @Test fun grokCanRegisterAndPair() {
-        val grokRedirect = "https://grok.com/connectors-oauth-exchange-code/"
+    @Test fun openingThePairingPageTellsThePhoneWhichAppAsksOncePerMinute() {
+        val told = mutableListOf<String>()
+        oauth.onPairingRequested = { client, _ -> told += client }
+        val gemini = "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-test-id"
+        val q = "response_type=code&redirect_uri=${java.net.URLEncoder.encode(gemini, "UTF-8")}" +
+            "&code_challenge=abc&code_challenge_method=S256&state=n"
+        assertEquals(200, send(remotePort, "GET", "/authorize?$q", remoteHost).status)
+        assertEquals(200, send(remotePort, "GET", "/authorize?$q", remoteHost).status)
+        assertEquals("one notice per callback a minute", listOf("Gemini"), told)
+        assertEquals(400, send(remotePort, "GET", "/authorize?redirect_uri=https%3A%2F%2Fevil.com%2Fcb", remoteHost).status)
+        assertEquals("a refused redirect tells nobody", listOf("Gemini"), told)
+    }
+
+    @Test fun geminiRegistersItsSixCallbacksAtOnce() {
+        val six = listOf("oauth-redirect", "oauth-redirect-sandbox", "oauth-redirect-test").flatMap { host ->
+            listOf("r", "a").map { "https://$host.googleusercontent.com/$it/user_bound_custom-mcp-f07df11e5ce5c79a3112e9a3" }
+        }
+        registerPairAndCall(six.first(), "Gemini", registered = six)
+    }
+
+    @Test fun registerRefusesAListWithNoCallbackThatCanGetACode() {
+        val r = send(remotePort, "POST", "/register", remoteHost,
+            body = """{"redirect_uris":["https://oauth-redirect-test.googleusercontent.com/r/user_bound_custom-mcp-f07df11e5ce5c79a3112e9a3"]}""")
+        assertEquals(400, r.status)
+    }
+
+    @Test fun grokCanRegisterAndPair() = registerPairAndCall("https://grok.com/connectors-oauth-exchange-code/", "Grok")
+
+    @Test fun geminiCanRegisterAndPair() =
+        registerPairAndCall("https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-test-id", "Gemini")
+
+    /** Registers [redirect], pairs it with a code and calls MCP with the token, as the app named [name] would. */
+    private fun registerPairAndCall(redirect: String, name: String, registered: List<String> = listOf(redirect)) {
         val reg = send(remotePort, "POST", "/register", remoteHost,
-            body = """{"client_name":"Grok","redirect_uris":["$grokRedirect"]}""")
-        assertEquals(201, reg.status)
-        assertTrue(reg.body, reg.json["client_id"]!!.jsonPrimitive.content.startsWith("grok-"))
+            body = """{"client_name":"$name","redirect_uris":[${registered.joinToString(",") { "\"$it\"" }}]}""")
+        assertEquals(reg.body, 201, reg.status)
+        assertTrue(reg.body, reg.json["client_id"]!!.jsonPrimitive.content.startsWith(name.lowercase() + "-"))
 
         val verifier = "a-verifier-long-enough-for-pkce-0123456789abc"
         val challenge = Base64.getUrlEncoder().withoutPadding()
             .encodeToString(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray()))
-        val q = "response_type=code&redirect_uri=${java.net.URLEncoder.encode(grokRedirect, "UTF-8")}" +
-            "&code_challenge=$challenge&code_challenge_method=S256&state=g"
+        val q = "response_type=code&redirect_uri=${java.net.URLEncoder.encode(redirect, "UTF-8")}" +
+            "&code_challenge=$challenge&code_challenge_method=S256&state=s"
         val consent = send(remotePort, "GET", "/authorize?$q", remoteHost)
         assertEquals(200, consent.status)
-        assertTrue(consent.body, consent.body.contains("Connect Grok to SecureRemote"))
+        assertTrue(consent.body, consent.body.contains("Connect $name to SecureRemote"))
 
         val approve = send(remotePort, "POST", "/authorize", remoteHost,
             headers = mapOf("Content-Type" to "application/x-www-form-urlencoded"),
-            body = form("redirect_uri" to grokRedirect, "state" to "g", "code_challenge" to challenge, "pairing" to oauth.newPairingCode()))
+            body = form("redirect_uri" to redirect, "state" to "s", "code_challenge" to challenge, "pairing" to oauth.newPairingCode()))
         assertEquals(302, approve.status)
         val location = requireNotNull(approve.headers["location"])
-        assertTrue(location, location.startsWith("$grokRedirect?code="))
+        assertTrue(location, location.startsWith("$redirect?code="))
         val code = location.substringAfter("code=").substringBefore('&')
         val token = send(remotePort, "POST", "/token", remoteHost,
             headers = mapOf("Content-Type" to "application/x-www-form-urlencoded"),
-            body = form("grant_type" to "authorization_code", "code" to code, "code_verifier" to verifier, "redirect_uri" to grokRedirect))
+            body = form("grant_type" to "authorization_code", "code" to code, "code_verifier" to verifier, "redirect_uri" to redirect))
         assertEquals(200, token.status)
         val access = token.json["access_token"]!!.jsonPrimitive.content
-        assertEquals("Grok", oauth.clientOf(access))
+        assertEquals(name, oauth.clientOf(access))
         val listed = mcp(remotePort, remoteHost, access, """{"jsonrpc":"2.0","id":1,"method":"tools/list"}""")
         assertTrue(listed.body, listed.body.contains("\"echo\""))
     }
@@ -273,6 +304,13 @@ class McpServerIntegrationTest {
     @Test fun registerRejectsGrokLookAlike() {
         val r = send(remotePort, "POST", "/register", remoteHost,
             body = """{"redirect_uris":["https://grok.com.evil.com/connectors-oauth-exchange-code/"]}""")
+        assertEquals(400, r.status)
+        assertTrue(r.body.contains("invalid_redirect_uri"))
+    }
+
+    @Test fun registerRejectsGeminiLookAlike() {
+        val r = send(remotePort, "POST", "/register", remoteHost,
+            body = """{"redirect_uris":["https://oauth-redirect.googleusercontent.com.evil.com/r/user_bound_custom-mcp-test-id"]}""")
         assertEquals(400, r.status)
         assertTrue(r.body.contains("invalid_redirect_uri"))
     }
