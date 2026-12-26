@@ -221,7 +221,7 @@ Manual check on a Samsung SM-S918W (Galaxy S23 Ultra), Tailscale already turned 
 `.github/workflows/build.yml` on push, pull_request, and workflow_dispatch:
 
 - **Triggers:** push and pull_request ignore `**/*.md` and `LICENSE` (`paths-ignore`; test `app/src/test/.../WorkflowTest`), so docs-only commits do not build or republish the APK. `workflow_dispatch` builds on demand.
-- **build** — `go vet` / `go test` in `core/gonet/go`, then `./gradlew testDebugUnitTest`. `gradle/actions/setup-gradle` only caches; the Gradle version comes from the wrapper. Push to `main` with `SIGNING_KEYSTORE` and `SIGNING_PASSWORD` produces a signed release APK (`keyAlias` `secrm`) and uploads artifact `app-release`. Every other event builds a debug APK and does not see the signing secrets.
+- **build** — `go vet` / `go test` in `core/gonet/go`, then `./gradlew testDebugUnitTest`. `gradle/actions/setup-gradle` only caches; the Gradle version comes from the wrapper. Push to `main` with `SIGNING_KEYSTORE` and `SIGNING_PASSWORD` produces a signed release APK (`keyAlias` `secrm`) and uploads artifact `app-release`. Retention: see Conventions. Every other event builds a debug APK and does not see the signing secrets.
 - **publish** (main only, `contents: write`) — downloads that artifact and `gh release upload latest SecureRemote.apk --clobber`. Public URL: `https://github.com/ehoeve786/SecureRemote/releases/download/latest/SecureRemote.apk`. The release is created as a prerelease if missing.
 - **instrumented** (`needs: build`) — starts the test hosts (`test-hosts.sh`), restores or creates the cached API 34 x86_64 AVD with a boot snapshot (`actions/cache`, key `avd-34-x86_64-google_apis-4G`), then `emulator-tests.sh`: `EncryptedConfigStoreTest`, `TerminalThroughputTest`, and the app suite from the `app-test-apks` artifact. On failure it prints the failing tests and uploads `emulator-test-logs`.
 - **Emulator ABI.** Phone builds are `arm64-v8a` only. `-Psecrm.emulator=true` adds `x86_64` to `core:gonet` (gomobile `android/amd64`), `core:terminal` and the app; only the CI debug/test APKs use it.
@@ -233,7 +233,7 @@ Manual check on a Samsung SM-S918W (Galaxy S23 Ultra), Tailscale already turned 
 
 Removing either step will fail the instrumented job again on stock runners. The phone APK ships `arm64-v8a` only; since #102 this job also installs the x86_64 debug app and test APKs (`-Psecrm.emulator=true`) and runs the app UI/flow suite (9 tests since #106).
 
-`actions/upload-artifact` on a private repo can fail when the account's Actions storage quota is full. This repository is public, so that quota is no longer the usual failure mode. The publish job still depends on the artifact: if upload fails, nothing reaches the `latest` release.
+`actions/upload-artifact` on a private repo can fail when the account's Actions storage quota is full. This repository is public, and GitHub does not bill a public repository's artifacts against that quota; retention is short anyway (see Conventions). The publish job still depends on the artifact: if upload fails, nothing reaches the `latest` release.
 
 ## Recent history (main)
 
@@ -279,6 +279,7 @@ Squash-merge subjects, newest first. Do not treat this as a changelog.
 - Update `AGENTS.md` and `HANDOFF.md` in the same change set as every subsequent change, before committing (standing owner instruction, so Grok and other agents can pick up the TODO). Keep it current with the latest work, key files, features, issues, and conventions. A change that leaves this file stale is incomplete.
 - Agent workflow (owner, 2026-12-17): the main session plans, hands work to the `.claude/agents` subagents (explorer → fixer → checker) when the owner says so, reads only their summaries, and signs off. Subagents never commit or push.
 - Before every push that changes code, run `/simplify` and then `/code-review` on the diff, and fix what they find or note why not. Put the review results in the push summary. Docs-only pushes are exempt. The owner's OK is still needed for the push. (Owner rule, 2026-12-10, relayed by the Dispatcher.)
+- Keep artifact retention short: every `actions/upload-artifact` step sets `retention-days` of 3 or less (1 for APKs read only within the same run), and debug-only uploads run only on failure or cancel (`if: failure() || cancelled()`) (owner rule, 2026-12-23; `WorkflowTest.everyArtifactUploadKeepsItsFilesAtMostThreeDays`). The repository default for artifacts and logs is also 3 days (set 2026-12-23 in Settings → Actions); GitHub's default is 90. The APK people install lives on the `latest` release, not in an artifact.
 - Commits and PR titles are short, plain, and accurate, like the squash subjects above. No conventional-commit prefix.
 - Kotlin official style (`gradle.properties`). New UI goes under `app/src/main/java/com/secrm/ui/<area>/`.
 - New MCP tools: add a `ToolSpec` + handler in `SshTools.register`, route through `onConnection` so the exec/read flag and redaction apply, and cover them in `core/ssh-tools/src/test`.
