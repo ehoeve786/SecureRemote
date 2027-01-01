@@ -18,6 +18,7 @@ Android 11 (API 30) or later, `arm64-v8a` only. Settings → About shows the ins
 ## What it does
 
 **SSH client**
+- Keys: generate Ed25519 or RSA 4096 in the app and copy or share the public key, or import an existing one.
 - Saved hosts (password or private key), pinned host keys, and a per-host keepalive. Routes can go direct, through Tailscale or through WireGuard. An optional rediscover finds a host whose IP changed, but only if exactly one host on the local subnets presents the pinned key.
 - Terminal: libvterm through JNI (vendored ConnectBot termlib), with snippets and local port forwards.
 - Files over SFTP: upload and save to phone, folder upload and save, and copy between hosts. Large transfers resume after a lost connection or a 60 s stall, and a stopped transfer keeps its partial file for Resume.

@@ -1,14 +1,20 @@
 package com.secrm.ui.keys
 
 import com.secrm.ui.copyToClipboard
+import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.MoreVert
@@ -24,12 +30,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import android.widget.Toast
 import com.secrm.SecureRemoteApp
+import com.secrm.core.ssh.GeneratedKey
+import com.secrm.core.ssh.KeyGen
+import com.secrm.core.ssh.KeyKind
 import com.secrm.core.ssh.tools.SavedKey
 import com.secrm.design.*
 import kotlinx.coroutines.Dispatchers
@@ -41,7 +51,10 @@ import kotlinx.coroutines.withContext
 fun KeyManagementScreen(app: SecureRemoteApp, onBack: (() -> Unit)? = null) {
     var keys by remember { mutableStateOf(app.keys.list()) }
     var showImport by remember { mutableStateOf(false) }
+    var showGenerate by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<SavedKey?>(null) }
+    // Public key to show with copy and share: a key just generated, or one picked from the list.
+    var showing by remember { mutableStateOf<SavedKey?>(null) }
     val ctx = LocalContext.current
 
     Scaffold(
@@ -53,12 +66,13 @@ fun KeyManagementScreen(app: SecureRemoteApp, onBack: (() -> Unit)? = null) {
                         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Back", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 },
+                actions = { TextButton({ editing = null; showImport = true }) { Text("Import") } },
             )
         },
         floatingActionButton = {
             ExtendedFloatingActionButton(
-                onClick = { editing = null; showImport = true },
-                text = { Text("Import key") },
+                onClick = { showGenerate = true },
+                text = { Text("Generate key") },
                 icon = { Icon(Icons.Rounded.Add, null) }
             )
         }
@@ -67,8 +81,8 @@ fun KeyManagementScreen(app: SecureRemoteApp, onBack: (() -> Unit)? = null) {
             Box(Modifier.fillMaxSize().padding(padding)) {
                 com.secrm.ui.common.StateMessage(
                     SecrmIcons.Key, "No keys yet",
-                    "Import an OpenSSH private key by pasting it or picking a file. Keys are stored in the Android Keystore and shared by all hosts.",
-                    action = "Import key" to { editing = null; showImport = true },
+                    "Generate a key here, or tap Import for an existing OpenSSH private key. Keys are stored in the Android Keystore and shared by all hosts.",
+                    action = "Generate key" to { showGenerate = true },
                 )
             }
         } else {
@@ -83,9 +97,7 @@ fun KeyManagementScreen(app: SecureRemoteApp, onBack: (() -> Unit)? = null) {
                 items(keys, key = { it.id }) { k ->
                     KeyRow(
                         key = k,
-                        onCopyPublic = {
-                            ctx.copyToClipboard("public key", k.publicKey, sensitive = false)
-                        },
+                        onShowPublic = { showing = k },
                         onEdit = { editing = k; showImport = true },
                         onDelete = {
                             runCatching { app.keys.delete(k.id) }
@@ -97,6 +109,23 @@ fun KeyManagementScreen(app: SecureRemoteApp, onBack: (() -> Unit)? = null) {
             }
         }
     }
+
+    if (showGenerate) {
+        GenerateKeySheet(
+            onDismiss = { showGenerate = false },
+            onGenerated = { name, key ->
+                runCatching { app.keys.add(name, key.privatePem, key.publicKey, key.algorithm) }
+                    .onSuccess { id ->
+                        keys = app.keys.list()
+                        showGenerate = false
+                        showing = keys.firstOrNull { it.id == id }
+                    }
+                    .onFailure { Toast.makeText(ctx, "Couldn't save key: ${it.message}", Toast.LENGTH_LONG).show() }
+            },
+        )
+    }
+
+    showing?.let { k -> PublicKeyDialog(k) { showing = null } }
 
     if (showImport) {
         KeyImportSheet(
@@ -126,7 +155,7 @@ fun KeyManagementScreen(app: SecureRemoteApp, onBack: (() -> Unit)? = null) {
 @Composable
 private fun KeyRow(
     key: SavedKey,
-    onCopyPublic: () -> Unit,
+    onShowPublic: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -150,7 +179,7 @@ private fun KeyRow(
             Box {
                 IconButton({ showMenu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
                 DropdownMenu(showMenu, { showMenu = false }) {
-                    if (key.publicKey.isNotBlank()) DropdownMenuItem(text = { Text("Copy public key") }, onClick = { showMenu = false; onCopyPublic() })
+                    if (key.publicKey.isNotBlank()) DropdownMenuItem(text = { Text("Public key") }, onClick = { showMenu = false; onShowPublic() })
                     DropdownMenuItem(text = { Text("Edit") }, onClick = { showMenu = false; onEdit() })
                     DropdownMenuItem(text = { Text("Delete", color = s.error) }, onClick = { showMenu = false; confirmDelete = true })
                 }
@@ -163,6 +192,91 @@ private fun KeyRow(
         text = { Text("Hosts using this key will need another way to sign in.") },
         confirmButton = { TextButton({ confirmDelete = false; onDelete() }) { Text("Delete", color = s.error) } },
         dismissButton = { TextButton({ confirmDelete = false }) { Text("Cancel") } },
+    )
+}
+
+/** Type and name for a new key. Generation runs off the main thread (RSA 4096 takes seconds); closing the sheet drops it. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun GenerateKeySheet(
+    onDismiss: () -> Unit,
+    onGenerated: (name: String, key: GeneratedKey) -> Unit,
+) {
+    val device = remember { Build.MODEL.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-') }
+    fun defaultName(k: KeyKind) = "$device-${k.shortName}"
+    var kind by remember { mutableStateOf(KeyKind.ED25519) }
+    var name by remember { mutableStateOf(defaultName(kind)) }
+    var working by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Space.lg).padding(bottom = Space.xxl),
+            verticalArrangement = Arrangement.spacedBy(Space.md)
+        ) {
+            Text("Generate SSH key", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+            KeyKind.entries.forEach { k ->
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(kind == k, enabled = !working, role = Role.RadioButton) {
+                        // Keep a name the owner typed; follow the type only while it is still the default.
+                        if (name == defaultName(kind)) name = defaultName(k)
+                        kind = k
+                    },
+                    horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(selected = kind == k, enabled = !working, onClick = null)
+                    Text(k.label, style = MaterialTheme.typography.bodyLarge)
+                }
+            }
+            OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, enabled = !working,
+                supportingText = { Text("Also the key's comment, shown on the server.") }, modifier = Modifier.fillMaxWidth())
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                PillButton("Cancel", PillStyle.Ghost, Modifier.weight(1f)) { onDismiss() }
+                PillButton(if (working) "Generating…" else "Generate", PillStyle.Primary, Modifier.weight(1f)) {
+                    if (working || name.isBlank()) return@PillButton
+                    working = true; error = null
+                    scope.launch {
+                        val made = withContext(Dispatchers.Default) { runCatching { KeyGen.generate(kind, name.trim()) } }
+                        working = false
+                        made.onSuccess { onGenerated(name.trim(), it) }
+                            .onFailure { error = "Couldn't generate the key: ${it.message ?: it}" }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The key's authorized_keys line and fingerprint, with copy and share. A public key is not secret. */
+@Composable
+private fun PublicKeyDialog(key: SavedKey, onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    val fingerprint = remember(key.publicKey) { KeyGen.fingerprint(key.publicKey) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(key.name) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                Text("Add this line to ~/.ssh/authorized_keys on each server, then pick the key in the host's settings.",
+                    style = MaterialTheme.typography.bodyMedium)
+                SelectionContainer {
+                    Text(key.publicKey, style = MaterialTheme.mono, color = MaterialTheme.colorScheme.onSurface)
+                }
+                fingerprint?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+        },
+        confirmButton = {
+            TextButton({ ctx.copyToClipboard("public key", key.publicKey, sensitive = false); onDismiss() }) { Text("Copy") }
+        },
+        dismissButton = {
+            TextButton({
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(Intent.EXTRA_TEXT, key.publicKey)
+                ctx.startActivity(Intent.createChooser(send, "Share public key"))
+            }) { Text("Share") }
+        },
     )
 }
 

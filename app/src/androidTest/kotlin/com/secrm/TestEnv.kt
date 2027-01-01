@@ -63,12 +63,19 @@ object TestEnv {
     }
 
     /** A direct SFTP client to a test host, for setting up and checking files outside the app's own sessions. */
-    fun <T> sftp(port: Int, block: suspend (SftpClient) -> T): T = runBlocking {
+    fun <T> sftp(port: Int, block: suspend (SftpClient) -> T): T = ssh(port) {
+        val c = SftpClient(it)
+        try { block(c) } finally { c.close() }
+    }
+
+    /** A direct SSH client to a test host, signed in with [auth]. */
+    fun <T> ssh(port: Int, auth: SshAuth = SshAuth.Password(password), block: suspend (SshClientManager) -> T): T = runBlocking {
         val ssh = SshClientManager()
         try {
-            check(ssh.connect(com.secrm.core.ssh.SshConfig(host = host, port = port, username = user, auth = SshAuth.Password(password), hostKey = hostKey(port))))
-            val c = SftpClient(ssh)
-            try { block(c) } finally { c.close() }
+            check(ssh.connect(com.secrm.core.ssh.SshConfig(host = host, port = port, username = user, auth = auth, hostKey = hostKey(port)))) {
+                "sign-in to $host:$port failed: ${ssh.recentLog().take(800)}"
+            }
+            block(ssh)
         } finally { ssh.shutdown() }
     }
 
@@ -185,9 +192,10 @@ object TestEnv {
         }
     }
 
-    /** Clears saved hosts, jobs and snippets, so each test starts from an empty store. */
+    /** Clears saved hosts, keys, jobs and snippets, so each test starts from an empty store. */
     fun clearStore() {
         app.connections.list().forEach { app.sessions.close(it.name); app.connections.delete(it.name) }
+        app.keys.list().forEach { app.keys.delete(it.id) }
         app.jobs.list().forEach { app.jobs.delete(it.id) }
         app.snippets.list().forEach { app.snippets.delete(it.id) }
     }
