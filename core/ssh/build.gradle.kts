@@ -21,5 +21,7 @@ dependencies {
     // An in-process SSH server with password auth, a shell and the SFTP subsystem.
     testImplementation("org.apache.sshd:sshd-core:2.12.1")
     testImplementation("org.apache.sshd:sshd-sftp:2.12.1")
+    // Lets the test server read and verify Ed25519 keys (KeyGenTest).
+    testImplementation("net.i2p.crypto:eddsa:0.3.0")
 }
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
