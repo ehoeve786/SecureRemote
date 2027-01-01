@@ -5,10 +5,13 @@ import com.jcraft.jsch.KeyPair
 import java.io.ByteArrayOutputStream
 import java.util.Base64
 
-/** Key types the app can make. Ed25519 is the default; RSA 4096 is for servers too old to accept Ed25519. */
+/**
+ * Key types the app can make. Ed25519 is the default; RSA 4096 is for servers that refuse Ed25519. The server must take
+ * rsa-sha2 signatures (OpenSSH 7.2+): SHA-1 `ssh-rsa` is not offered.
+ */
 enum class KeyKind(val algorithm: String, val label: String, val shortName: String, internal val jschType: Int, internal val bits: Int) {
     ED25519("ssh-ed25519", "Ed25519 (recommended)", "ed25519", KeyPair.ED25519, 256),
-    RSA_4096("ssh-rsa", "RSA 4096 (older servers)", "rsa", KeyPair.RSA, 4096),
+    RSA_4096("ssh-rsa", "RSA 4096 (if a server refuses Ed25519)", "rsa", KeyPair.RSA, 4096),
 }
 
 /** A new key pair: the OpenSSH private key (not encrypted; the key store encrypts it) and the authorized_keys line. */

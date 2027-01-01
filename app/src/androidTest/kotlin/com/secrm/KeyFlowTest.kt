@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.secrm.TestEnv.clickText
+import com.secrm.core.ssh.KeyKind
 import com.secrm.core.ssh.SshAuth
 import com.secrm.core.ssh.shellQuote
 import org.junit.Assert.assertEquals
@@ -22,9 +23,9 @@ class KeyFlowTest {
     @get:Rule(order = 1) val ui = createAndroidComposeRule<MainActivity>()
     @get:Rule(order = 2) val dump = TestEnv.dumpOnFailure { ui }
 
-    @Test fun aGeneratedEd25519KeySignsIn() = generateAndSignIn("Ed25519 (recommended)", "ssh-ed25519")
+    @Test fun aGeneratedEd25519KeySignsIn() = generateAndSignIn(KeyKind.ED25519.label, "ssh-ed25519")
 
-    @Test fun aGeneratedRsaKeySignsIn() = generateAndSignIn("RSA 4096 (older servers)", "ssh-rsa")
+    @Test fun aGeneratedRsaKeySignsIn() = generateAndSignIn(KeyKind.RSA_4096.label, "ssh-rsa")
 
     private fun generateAndSignIn(type: String, algorithm: String) {
         ui.onNode(hasText("Keys") and isSelectable()).performClick()

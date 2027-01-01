@@ -112,6 +112,7 @@ fun KeyManagementScreen(app: SecureRemoteApp, onBack: (() -> Unit)? = null) {
 
     if (showGenerate) {
         GenerateKeySheet(
+            taken = keys.map { it.name },
             onDismiss = { showGenerate = false },
             onGenerated = { name, key ->
                 runCatching { app.keys.add(name, key.privatePem, key.publicKey, key.algorithm) }
@@ -199,15 +200,21 @@ private fun KeyRow(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun GenerateKeySheet(
+    taken: List<String>,
     onDismiss: () -> Unit,
     onGenerated: (name: String, key: GeneratedKey) -> Unit,
 ) {
     val device = remember { Build.MODEL.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-') }
-    fun defaultName(k: KeyKind) = "$device-${k.shortName}"
+    // Hosts pick a key by name, so names must differ: the default gets -2, -3 … when it is in use.
+    fun defaultName(k: KeyKind): String {
+        val base = "$device-${k.shortName}"
+        return if (base !in taken) base else generateSequence(2) { it + 1 }.map { "$base-$it" }.first { it !in taken }
+    }
     var kind by remember { mutableStateOf(KeyKind.ED25519) }
     var name by remember { mutableStateOf(defaultName(kind)) }
     var working by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    val inUse = !working && name.trim() in taken
     val scope = rememberCoroutineScope()
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -230,12 +237,13 @@ private fun GenerateKeySheet(
                 }
             }
             OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, enabled = !working,
-                supportingText = { Text("Also the key's comment, shown on the server.") }, modifier = Modifier.fillMaxWidth())
+                isError = inUse,
+                supportingText = { Text(if (inUse) "A key with this name already exists." else "Also the key's comment, shown on the server.") }, modifier = Modifier.fillMaxWidth())
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 PillButton("Cancel", PillStyle.Ghost, Modifier.weight(1f)) { onDismiss() }
                 PillButton(if (working) "Generating…" else "Generate", PillStyle.Primary, Modifier.weight(1f)) {
-                    if (working || name.isBlank()) return@PillButton
+                    if (working || name.isBlank() || inUse) return@PillButton
                     working = true; error = null
                     scope.launch {
                         val made = withContext(Dispatchers.Default) { runCatching { KeyGen.generate(kind, name.trim()) } }
