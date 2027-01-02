@@ -231,7 +231,7 @@ Done: #94 version scheme (merged 2026-12-07 14:48 Z); installed build confirmed 
       - Passed on 1.0.569: a sign-in with a key the server does not know shows "Authentication failed for root@192.168.8.190. Check the password or key.", scrolled into view. Same message as a wrong password, which PocketPilot cannot type.
       - Passed on 1.0.569: live plugin terminal from a MacroDroid "Run SSH command" action with Watch live (40 one-second ticks on Proxmox). Output streamed; closing it mid-run did not crash the app or stop the command; left open, it closed itself when the command ended and the notification cleared.
       - Not run: start on boot after a real reboot.
-      - Found with the live terminal, not fixed yet:
+      - Found with the live terminal, fixed on `claude/live-terminal-fixes` (tests `LiveOutputTest`, `LiveTerminalTest`; check on the phone with MacroDroid, to-do 15):
         1. `RunCommandService.NOTIF_ID` and `McpServerService.CALLED_NOTIF_ID` are both 7302, so a plugin run and the "AI client tried to connect" notice can replace or clear each other (read in the code, not provoked).
         2. After the terminal is closed mid-run, the notification still says "Tap to watch", but a tap shows nothing: `LiveCommands.take` hands the output out once.
         3. The overlay is meant to cover the top half over the other app. On the phone it filled the height and brought Secure Remote Manager's own screen up behind it instead of MacroDroid.
@@ -241,6 +241,8 @@ Done: #94 version scheme (merged 2026-12-07 14:48 Z); installed build confirmed 
 
 13. **Pairing notice on the phone** — **passed** (owner, 2027-01-02: "both features work"). (#110, in 1.0.560 and later). Start adding a connector in Claude, Grok or Gemini. *Done when:* a heads-up notice "<app> wants to connect" appears while the approval page is open; Copy code copies an 8-character code (no clipboard preview on Android 13+); pasting it on the page connects; the lock screen shows only "AI app pairing request"; reloading the page within a minute does not post a second notice; the copied notice does not show the code.
 14. **Generate a key on the phone** — **passed** (owner, 2027-01-02: "both features work"). (#113, in 1.0.566-6e23d72). Keys → Generate key → Ed25519 → Generate, Copy, add the line to a server's `~/.ssh/authorized_keys`, then pick the key in that host's settings and connect. *Done when:* the host connects with the new key. Possible follow-up, not started: install the public key on a connected host from the app (like `ssh-copy-id`).
+
+15. **Live plugin terminal on the phone** (`claude/live-terminal-fixes`). MacroDroid → Run SSH command with Watch live. *Done when:* it covers the top half with MacroDroid behind it; closing it part way and tapping "Tap to watch" shows the output from the start; it closes when the command ends.
 
 ### On-device tests (PocketPilot)
 

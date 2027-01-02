@@ -30,7 +30,7 @@ class TerminalBridge private constructor(
     constructor(ssh: SshClientManager) : this(ssh, null)
 
     companion object {
-        /** A read-only terminal showing [feed]; keyboard input goes nowhere. */
+        /** A read-only terminal showing [feed], which [close] also closes; keyboard input goes nowhere. */
         fun watching(feed: InputStream) = TerminalBridge(null, feed)
 
         /** Output read from the network but not yet drawn. Past this the reader waits for the screen to catch up. */
@@ -168,6 +168,7 @@ class TerminalBridge private constructor(
     fun close() {
         if (closed) return
         closed = true
+        runCatching { feed?.close() } // ends a read waiting for output
         queue.clear(); queue.put(END) // ends the drawing thread
         room.release(MAX_QUEUED_BYTES) // lets a reader waiting for room see [closed] and stop
         writer.shutdown()

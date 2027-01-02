@@ -19,7 +19,6 @@ import com.secrm.ui.copyToClipboard
  */
 object PairingNotice {
     private const val CHANNEL = "secrm_pairing"
-    private const val NOTIF_ID = 7303
     private const val EXTRA_CLIENT = "client"
     private const val EXTRA_REDIRECT = "redirect"
     private const val CODE_LIFETIME_MS = 10 * 60_000L
@@ -41,7 +40,7 @@ object PairingNotice {
             .build()
 
     private fun notify(ctx: Context, redirect: String, n: Notification) =
-        ctx.getSystemService(NotificationManager::class.java).notify(redirect, NOTIF_ID, n)
+        ctx.getSystemService(NotificationManager::class.java).notify(redirect, NotificationIds.PAIRING, n)
 
     private fun base(ctx: Context, client: String, redirect: String, title: String) = NotificationCompat.Builder(ctx, CHANNEL)
         .setSmallIcon(R.drawable.ic_stat_secrm)

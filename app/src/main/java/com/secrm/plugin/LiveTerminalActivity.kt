@@ -4,10 +4,11 @@ import com.secrm.SecureRemoteApp
 import com.secrm.ui.applyScreenshotPolicy
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
+import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
 import android.view.ViewGroup
-import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -27,7 +28,11 @@ import com.secrm.core.terminal.TerminalSurface
 import com.secrm.design.SecrmTheme
 import com.secrm.design.Space
 
-/** Read-only view of a plugin command's output while it runs; closes when the command exits. */
+/**
+ * Read-only view of a plugin command's output while it runs; closes when the command exits. It has its own task
+ * (`taskAffinity=""` in the manifest), so it sits over the macro app instead of bringing this app's screens forward. That app
+ * shows below it but gets no touches until this closes: Android blocks them between apps.
+ */
 class LiveTerminalActivity : ComponentActivity() {
     companion object {
         private const val EXTRA_ID = "live_id"
@@ -37,12 +42,13 @@ class LiveTerminalActivity : ComponentActivity() {
         /** [overlay]: show as the top half of the screen, over other apps; otherwise full screen. */
         fun intent(ctx: Context, id: String, title: String, overlay: Boolean = false): Intent =
             Intent(ctx, LiveTerminalActivity::class.java)
+                // Makes each command's intent distinct: a tap for one already on screen brings that screen back.
+                .setData(Uri.fromParts("secrm-live", id, null))
                 .putExtra(EXTRA_ID, id)
                 .putExtra(EXTRA_TITLE, title)
                 .putExtra(EXTRA_OVERLAY, overlay)
     }
 
-    /** Not reused after this screen: its output was taken, so a recreated screen finishes at once. */
     private var bridge: TerminalBridge? = null
 
     override fun onDestroy() {
@@ -54,17 +60,10 @@ class LiveTerminalActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // Command output is shown here, so it stays out of screenshots and the recent-apps preview unless allowed in Settings.
         window.applyScreenshotPolicy((application as SecureRemoteApp).ui.allowScreenshots)
-        // Gone once taken: a command that already finished, or a screen already open, has nothing to show.
-        val output = LiveCommands.take(intent.getStringExtra(EXTRA_ID).orEmpty()) ?: run { finish(); return }
+        // A command that already finished has nothing to show.
+        val output = LiveCommands.find(intent.getStringExtra(EXTRA_ID).orEmpty()) ?: run { finish(); return }
         val title = intent.getStringExtra(EXTRA_TITLE).orEmpty()
-        val overlay = intent.getBooleanExtra(EXTRA_OVERLAY, false)
-        window.setLayout(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            if (overlay) resources.displayMetrics.heightPixels / 2 else ViewGroup.LayoutParams.MATCH_PARENT,
-        )
-        window.setGravity(if (overlay) Gravity.TOP else Gravity.CENTER)
-        window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-        val bridge = TerminalBridge.watching(output).apply { onEnd = { runOnUiThread { finish() } } }
+        val bridge = TerminalBridge.watching(output.reader()).apply { onEnd = { runOnUiThread { finish() } } }
             .also { this.bridge = it }
         setContent {
             SecrmTheme {
@@ -80,5 +79,22 @@ class LiveTerminalActivity : ComponentActivity() {
                 }
             }
         }
+        // After setContent: creating a floating window's content resets its size to wrap-content.
+        place()
+    }
+
+    /** Rotation does not recreate this screen (`configChanges`), so half the height has to be worked out again. */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        place()
+    }
+
+    private fun place() {
+        val overlay = intent.getBooleanExtra(EXTRA_OVERLAY, false)
+        window.setLayout(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            if (overlay) resources.displayMetrics.heightPixels / 2 else ViewGroup.LayoutParams.MATCH_PARENT,
+        )
+        window.setGravity(if (overlay) Gravity.TOP else Gravity.CENTER)
     }
 }
