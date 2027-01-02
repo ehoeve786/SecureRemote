@@ -223,7 +223,11 @@ Done: #94 version scheme (merged 2026-12-07 14:48 Z); installed build confirmed 
       - Passed (to-do 1): timeout changed from Never to 15 min while running → stopped about 15 min after the last tool call, and stayed stopped after reopening the app (to-do 2).
       - Passed (to-do 2): both hosts closed after 10 min in the background (Proxmox logged the close at 10:36:55, app left at 10:26:54).
       - Passed (to-do 6, check 5): two due jobs on Proxmox both recorded `exit 0` at 10:41:25, from one login in the host's log.
-      - Not run: wrong-password text (PocketPilot does not type into password fields; `HostFlowTest` covers it), folder-picker hint, stalled phone transfer, tunnel on demand (to-do 5), C3X for 10 min, a background host kept open by a port forward, Files after 60 s idle, live plugin terminal, reboot steps.
+      - Passed (to-do 2; car parked, phone on mobile data and hotspot): the C3X kept one session (same sshd process) for 13 min 45 s, more than 12 min of it in the background, with a port forward open and still listening. Its keepalive was **15 s**, not 5 s. The app also found the C3X at its new address by itself.
+      - Passed (to-do 2): Files on the C3X closed its SFTP session when idle and opened a new one on the next folder tap.
+      - Passed (#106): leaving the folder picker without a choice shows the subfolder hint; Android refuses `Download` itself.
+      - Not finished: tunnel on demand (to-do 5). Tailscale was disconnected in Settings and the public URL went down; the connect through the tunnel was not done yet.
+      - Not run: wrong-password text (PocketPilot does not type into password fields; `HostFlowTest` covers it), stalled phone transfer, live plugin terminal, reboot steps.
       - Found: the example command on Scheduled jobs showed `\$(` instead of `$(`. Fixed on `claude/job-hint-fix`.
 
 12. **Gemini connector on the phone** — **passed** on 1.0.560-cb3ff77 (owner, 2026-12-25 ≈23:55 Z: "Gemini MCP worked"). (#108; owner action, needs a Gemini account). In Gemini → Settings → Connectors → Custom, add `https://<tailnet-name>/mcp` with Funnel on. *Done when:* Gemini reaches the pairing page ("Connect Gemini to SecureRemote"), the code from Pair AI client is accepted, Settings lists Gemini as connected, and an `ssh.list_connections` call works and shows `client: Gemini` in the audit. First try on 1.0.557 failed: Gemini registers six callbacks and only one was allowed. Fixed on `claude/gemini-six-callbacks`; retry on the build after it.
