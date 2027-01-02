@@ -1,5 +1,6 @@
 package com.secrm.plugin
 
+import com.secrm.service.NotificationIds
 import com.secrm.service.ensureChannel
 import android.app.Notification
 import android.app.NotificationManager
@@ -35,7 +36,6 @@ class RunCommandService : Service() {
 
     companion object {
         private const val CHANNEL = "secrm_plugin"
-        private const val NOTIF_ID = 7302
         private const val EXTRA_SETTING = "setting"
         private const val EXTRA_FIRE = "fire"
 
@@ -58,7 +58,7 @@ class RunCommandService : Service() {
 
         val liveId = if (setting.live) UUID.randomUUID().toString() else null
         val live = liveId?.let { id -> LiveOutput().also { LiveCommands.add(id, it) } }
-        startForeground(NOTIF_ID, notification(setting, liveId))
+        startForeground(NotificationIds.PLUGIN_COMMAND, notification(setting, liveId))
         // Over other apps when allowed; otherwise the notification opens it.
         if (liveId != null && Settings.canDrawOverlays(this)) {
             startActivity(LiveTerminalActivity.intent(this, liveId, setting.connection, overlay = true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

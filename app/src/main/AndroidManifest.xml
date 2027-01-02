@@ -43,6 +43,7 @@
         <!-- Read-only output of a plugin command, opened from its notification. -->
         <activity
             android:name=".plugin.LiveTerminalActivity"
+            android:taskAffinity=""
             android:exported="false"
             android:excludeFromRecents="true"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden"

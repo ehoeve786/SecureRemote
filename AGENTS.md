@@ -36,7 +36,7 @@ Update this section when a path is added, moved, or removed. App unit tests live
 
 ### `app/`
 
-Android application, namespace and `applicationId` `com.secrm`. Sources under `app/src/main/`. Unit tests under `app/src/test`. Emulator UI and flow tests under `app/src/androidTest/kotlin/com/secrm/`: `TestEnv` (test hosts from instrumentation args, toxiproxy cut/heal, store reset), `HostFlowTest` (add host, host-key prompt, trust, rename follows jobs; Save with a missing credential shows what is missing; a wrong password shows "Authentication failed"), `PersistenceTest` (jobs and snippets survive recreate), `TransferFlowTest` (upload/download byte-exact via MediaStore URIs; cross-host paste cut by toxiproxy resumes exactly), `FilesUiTest` ("Save to phone" label), `KeyFlowTest` (keys generated on the Keys tab sign in to host A), `McpFlowTest` (local MCP port, `ssh.forward_port`, Rotate token and agent Revoke close it, audit redacts).
+Android application, namespace and `applicationId` `com.secrm`. Sources under `app/src/main/`. Unit tests under `app/src/test`. Emulator UI and flow tests under `app/src/androidTest/kotlin/com/secrm/`: `TestEnv` (test hosts from instrumentation args, toxiproxy cut/heal, store reset), `HostFlowTest` (add host, host-key prompt, trust, rename follows jobs; Save with a missing credential shows what is missing; a wrong password shows "Authentication failed"), `PersistenceTest` (jobs and snippets survive recreate), `TransferFlowTest` (upload/download byte-exact via MediaStore URIs; cross-host paste cut by toxiproxy resumes exactly), `FilesUiTest` ("Save to phone" label), `KeyFlowTest` (keys generated on the Keys tab sign in to host A), `LiveTerminalTest` (the plugin terminal's size, reopening and own task), `McpFlowTest` (local MCP port, `ssh.forward_port`, Rotate token and agent Revoke close it, audit redacts).
 
 | Path | What it is |
 | --- | --- |
@@ -68,14 +68,14 @@ Android application, namespace and `applicationId` `com.secrm`. Sources under `a
 | `service/BootReceiver.kt` | `BOOT_COMPLETED`, Samsung/HTC `QUICKBOOT_POWERON`, and `MY_PACKAGE_REPLACED`. Not direct-boot aware. `BootStart` is the action filter and the launch check. |
 | `service/JobWorker.kt` | WorkManager worker plus `JobScheduling`. Runs due jobs and notifies. |
 | `service/PairingNotice.kt` | Heads-up notice when someone opens the OAuth pairing page (`McpOAuth.onPairingRequested`, called from `GET /authorize` at most once per callback a minute and 4 a minute in all, by a route `ClientRateLimits`). One notice per callback (tagged by it), alert once, private on the lock screen, gone after 10 min. It names the app and shows the callback. **Copy code** (`CopyCodeReceiver`, not exported) copies the live pairing code, or a new one (`McpOAuth.currentOrNewPairingCode`), as a sensitive clip. The code itself is never shown on the notice, because apps with notification access could read it there. |
-| `service/Notifications.kt` | `Context.ensureChannel`, used by the MCP, plugin and job notifications. |
+| `service/Notifications.kt` | `Context.ensureChannel`, used by the MCP, plugin and job notifications, and `NotificationIds`: every fixed notification id, so no two share a number. |
 | `plugin/PluginProtocol.kt` | Tasker/MacroDroid intent contract. Host packages pinned by signing-cert SHA-256. |
 | `plugin/EditSettingActivity.kt` | Plugin editor (exported `EDIT_SETTING`). |
 | `plugin/FireSettingReceiver.kt` | Exported `FIRE_SETTING` receiver. Runs only settings this app signed. |
 | `plugin/RunCommandService.kt` | Foreground service that runs a plugin command and returns output variables. |
 | `plugin/RunSetting.kt` | Plugin bundle fields and the HMAC that signs them (`ActionSignature`). |
-| `plugin/LiveOutput.kt` | Stream of a running plugin command (`LiveCommands`). |
-| `plugin/LiveTerminalActivity.kt` | Read-only floating terminal for that output. Applies the screenshot policy. |
+| `plugin/LiveOutput.kt` | Output of a running plugin command (`LiveCommands` finds it by id). Keeps the latest 1 MB; each `reader()` replays it, so a closed terminal can be opened again. Test: `LiveOutputTest`. |
+| `plugin/LiveTerminalActivity.kt` | Read-only floating terminal for that output: the top half over the macro app, in its own task (`taskAffinity=""`). Its window size is set after `setContent`, which resets a floating window's size. Applies the screenshot policy. |
 | `ui/Nav.kt` | Tab graph: Hosts, Terminal, Files, Keys, Settings, plus Audit and Jobs. Navigation asked for by a screen callback (`go`) waits for the lifecycle to be STARTED (`withStarted`): navigating while the activity is stopped left an INITIALIZED entry that crashed Navigation when the activity was destroyed. |
 | `ui/HostPager.kt` | Switches the terminal and files tabs across connected hosts. |
 | `ui/ScreenshotPolicy.kt` | `FLAG_SECURE` unless the owner allowed screenshots. |
@@ -239,6 +239,7 @@ Removing either step will fail the instrumented job again on stock runners. The 
 
 Squash-merge subjects, newest first. Do not treat this as a changelog.
 
+- Live plugin terminal (branch `claude/live-terminal-fixes`): reopens from "Tap to watch", covers the top half over the macro app, and no longer shares a notification id with the "AI client tried to connect" notice.
 - **#114** `0a1c348` — the example on Scheduled jobs shows the real "Disk under 90%" command (it had a stray backslash); phone checks on 1.0.566 recorded in HANDOFF.
 - **#113** `6e23d72` — keys can be generated in the app: Ed25519 or RSA 4096, with Copy and Share for the public key; key names are unique.
 - **#112** `e4a4cb4` — CI artifacts kept 1–3 days, with a test for it.
