@@ -239,7 +239,7 @@ Removing either step will fail the instrumented job again on stock runners. The 
 
 Squash-merge subjects, newest first. Do not treat this as a changelog.
 
-- The example command on Scheduled jobs no longer shows a stray backslash (branch `claude/job-hint-fix`).
+- **#114** `0a1c348` — the example on Scheduled jobs shows the real "Disk under 90%" command (it had a stray backslash); phone checks on 1.0.566 recorded in HANDOFF.
 - **#113** `6e23d72` — keys can be generated in the app: Ed25519 or RSA 4096, with Copy and Share for the public key; key names are unique.
 - **#112** `e4a4cb4` — CI artifacts kept 1–3 days, with a test for it.
 - **#111** `cb3ff77` — Gemini's six callbacks are accepted at registration (live, sandbox and test relays, `/r/` and `/a/`); only the live relay gets codes. Gemini connector confirmed working on the phone (1.0.560).
