@@ -217,6 +217,16 @@ Done: #94 version scheme (merged 2026-12-07 14:48 Z); installed build confirmed 
     - #107: the tunnel-on-demand check in to-do 5.
     - Check 5 in to-do 6 (jobs share a session) still pending.
 
+    - **Results on 1.0.566-6e23d72** (2027-01-02, PocketPilot, phone on Wi-Fi, hosts routed Direct):
+      - Passed: Connect stays on Hosts with Terminal and Files; Home during a connect, then reopen: no crash; Save with no password shows "Enter the password"; the file sheet reads "Save to phone"; `ssh.exec` shows `[exit 0]` and an `uptime` job reports exit 0.
+      - Passed: 150 MB paste Proxmox → NetAlertX byte-exact. 800 MB paste: Cancel offers the three choices; "Stop, keep partial" left 71,000,704 bytes, Resume went on from there and the sha256 matched; "Delete partial" left nothing.
+      - Passed (to-do 3): server stopped → 503 with `Retry-After: 30` and the notice; tapping it started the server and the next call worked.
+      - Passed (to-do 1): timeout changed from Never to 15 min while running → stopped about 15 min after the last tool call, and stayed stopped after reopening the app (to-do 2).
+      - Passed (to-do 2): both hosts closed after 10 min in the background (Proxmox logged the close at 10:36:55, app left at 10:26:54).
+      - Partly checked (to-do 6, check 5): with two jobs due, Proxmox logged one login for the worker run (10:41:25); the two recorded results were not read.
+      - Not run: wrong-password text (PocketPilot does not type into password fields; `HostFlowTest` covers it), folder-picker hint, stalled phone transfer, tunnel on demand (to-do 5), C3X for 10 min, a background host kept open by a port forward, Files after 60 s idle, live plugin terminal, reboot steps.
+      - Found: the example command on Scheduled jobs showed `\$(` instead of `$(`. Fixed on `claude/job-hint-fix`.
+
 12. **Gemini connector on the phone** — **passed** on 1.0.560-cb3ff77 (owner, 2026-12-25 ≈23:55 Z: "Gemini MCP worked"). (#108; owner action, needs a Gemini account). In Gemini → Settings → Connectors → Custom, add `https://<tailnet-name>/mcp` with Funnel on. *Done when:* Gemini reaches the pairing page ("Connect Gemini to SecureRemote"), the code from Pair AI client is accepted, Settings lists Gemini as connected, and an `ssh.list_connections` call works and shows `client: Gemini` in the audit. First try on 1.0.557 failed: Gemini registers six callbacks and only one was allowed. Fixed on `claude/gemini-six-callbacks`; retry on the build after it.
 
 13. **Pairing notice on the phone** — **passed** (owner, 2027-01-02: "both features work"). (#110, in 1.0.560 and later). Start adding a connector in Claude, Grok or Gemini. *Done when:* a heads-up notice "<app> wants to connect" appears while the approval page is open; Copy code copies an 8-character code (no clipboard preview on Android 13+); pasting it on the page connects; the lock screen shows only "AI app pairing request"; reloading the page within a minute does not post a second notice; the copied notice does not show the code.
