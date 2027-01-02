@@ -231,7 +231,7 @@ Manual check on a Samsung SM-S918W (Galaxy S23 Ultra), Tailscale already turned 
 1. **Free disk space** — delete `/usr/share/dotnet`, the NDK under `/usr/local/lib/android/sdk/ndk`, `/opt/ghc`, and `/opt/hostedtoolcache/CodeQL`. Do **not** purge "large packages"; that can remove `libX11`, which the emulator needs.
 2. `disk-size: 4G` on the emulator runner.
 
-Removing either step will fail the instrumented job again on stock runners. The phone APK ships `arm64-v8a` only; since #102 this job also installs the x86_64 debug app and test APKs (`-Psecrm.emulator=true`) and runs the app UI/flow suite (9 tests since #106).
+Removing either step will fail the instrumented job again on stock runners. The phone APK ships `arm64-v8a` only; since #102 this job also installs the x86_64 debug app and test APKs (`-Psecrm.emulator=true`) and runs the app UI/flow suite (11 tests since #113).
 
 `actions/upload-artifact` on a private repo can fail when the account's Actions storage quota is full. This repository is public, and GitHub does not bill a public repository's artifacts against that quota; retention is short anyway (see Conventions). The publish job still depends on the artifact: if upload fails, nothing reaches the `latest` release.
 
@@ -239,7 +239,7 @@ Removing either step will fail the instrumented job again on stock runners. The 
 
 Squash-merge subjects, newest first. Do not treat this as a changelog.
 
-- Keys can be generated in the app (branch `claude/generate-keys`): Ed25519 or RSA 4096, with Copy and Share for the public key.
+- **#113** `6e23d72` — keys can be generated in the app: Ed25519 or RSA 4096, with Copy and Share for the public key; key names are unique.
 - **#112** `e4a4cb4` — CI artifacts kept 1–3 days, with a test for it.
 - **#111** `cb3ff77` — Gemini's six callbacks are accepted at registration (live, sandbox and test relays, `/r/` and `/a/`); only the live relay gets codes. Gemini connector confirmed working on the phone (1.0.560).
 - **#110** `1472b8d` — pairing notice: opening the pairing page posts a phone notice with Copy code (the code is copied, never shown).
